@@ -21,3 +21,5 @@ jobs:
         release: '14.3.Rel1' # The arm-none-eabi-gcc release to use.
     - name: make
       run: make
+    - name: unit tests
+      run: make -C Test
