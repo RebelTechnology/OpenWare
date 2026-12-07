@@ -25,13 +25,15 @@ public:
   inline void set(){
     state = 0xffff;
   }
+  /* index of the highest set bit, -1 if none */
   inline int getFirstSetIndex(){
     return 31-countLeadingZeros();
   }
+  /* leading zero bits: 32 if no bit is set (__builtin_clz(0) is undefined) */
   inline int countLeadingZeros(){
-    return __builtin_clz(state);
+    return state ? __builtin_clz(state) : 32;
   }
-  inline uint16_t getState(){
+  inline uint32_t getState(){
     return state;
   }
 };
@@ -61,6 +63,7 @@ public:
     }else
       return (state[0] & (1<<(key-96)));
   }
+  /* index of the highest engaged key, -1 if none */
   inline int getFirstEngagedKeyIndex(){
     return 127-countLeadingZeros();
   }
@@ -71,7 +74,9 @@ public:
       return __builtin_clz(state[1])+32;
     if(state[2])
       return __builtin_clz(state[2])+64;
-    return  __builtin_clz(state[3])+96;
+    if(state[3])
+      return __builtin_clz(state[3])+96;
+    return 128; // no key engaged (__builtin_clz(0) is undefined)
   }
   inline void setEngaged(uint8_t key){
     if(key < 64){
