@@ -198,6 +198,9 @@ int main(void)
 
   SystemInit_ExtMemCtl();
   MX_GPIO_Init();
+  // let the BOOT1 pull-up charge the pin before testButton(): a short busy wait (tens of
+  // microseconds at 168 MHz) that does not depend on SysTick
+  for(volatile uint32_t i = 0; i < 1000; ++i);
 
   if(testMagic()){
     // we're going to boot
@@ -363,7 +366,7 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin : BOOT1_Pin */
   GPIO_InitStruct.Pin = BOOT1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(BOOT1_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : LED2_Pin LED1_Pin */
