@@ -1,3 +1,13 @@
+22.6.0
+------
+
+* OWL Pedal / Modular / Rack: 8 KB FreeRTOS heap, so the default task is created and the watchdog is fed
+* OWL Pedal / Modular bootloader (MidiBoot1): enable the BOOT1 pull-up, so a floating pin no longer holds the device in the bootloader
+* Fix a button-change loop that never ended when the last button above bit 0 was released (BitState, undefined __builtin_clz(0)), which stalled the default task until the watchdog reset the device
+* Host unit test for BitState, run in CI
+
+Packages are published for the OWL Pedal and OWL Modular only; other devices stay on 22.5.0.
+
 22.5.0
 ------
 
