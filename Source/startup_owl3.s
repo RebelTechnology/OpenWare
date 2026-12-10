@@ -100,6 +100,25 @@ LoopFillZerobss:
   cmp  r2, r3
   bcc  FillZerobss
 
+/* Zero fill the .dmadata section (NOLOAD, so not covered by .bss).
+   Enable the D2 SRAM1/2/3 clocks first (RCC_AHB2ENR bits 29-31).
+   Caches and MPU are still off here, so no cache maintenance is needed. */
+  ldr  r0, =0x580244DC /* RCC_AHB2ENR */
+  ldr  r1, [r0]
+  orr  r1, r1, #0xE0000000
+  str  r1, [r0]
+  ldr  r1, [r0]        /* read back to make sure the clocks are on */
+  dsb
+  ldr  r2, =_DMA_DATA
+  ldr  r3, =_DMA_DATA_END
+  movs r1, #0
+  b  LoopFillZeroDma
+FillZeroDma:
+  str  r1, [r2], #4
+LoopFillZeroDma:
+  cmp  r2, r3
+  bcc  FillZeroDma
+
 /* Call static constructors */
     bl __libc_init_array
 /* Call the application's entry point.*/
