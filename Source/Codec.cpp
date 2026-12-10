@@ -292,6 +292,14 @@ void Codec::start(){
     ret = HAL_SAI_Receive_DMA(&HSAI_RX, (uint8_t*)codec_rxbuf, codec_blocksize*AUDIO_CHANNELS*2);
 #endif
   ASSERT(ret == HAL_OK, "Failed to start SAI DMA");
+  // Only one stream drives audioCallback: disable the other stream's
+  // half/full transfer interrupts, which would only run empty callbacks.
+  // Its transfer error interrupt stays enabled.
+#ifdef USE_CS4271
+  __HAL_DMA_DISABLE_IT(HSAI_TX.hdmatx, DMA_IT_HT | DMA_IT_TC);
+#else // PCM3168A
+  __HAL_DMA_DISABLE_IT(HSAI_RX.hdmarx, DMA_IT_HT | DMA_IT_TC);
+#endif
 }
 
 void Codec::pause(){
