@@ -72,12 +72,15 @@ void device_reset_to(uint32_t address){
   for(;;);
 }
 
+/* Make newly written code visible to instruction fetch: write back and
+ * invalidate the D-cache first, then invalidate the I-cache. The CMSIS
+ * functions include the required DSB/ISB barriers. */
 void device_cache_invalidate(){
-#ifdef USE_ICACHE
-  SCB_InvalidateICache();
-#endif
 #ifdef USE_DCACHE
   SCB_CleanInvalidateDCache();
+#endif
+#ifdef USE_ICACHE
+  SCB_InvalidateICache();
 #endif
 }
 

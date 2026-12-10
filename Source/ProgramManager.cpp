@@ -159,7 +159,6 @@ void usbd_tx_convert(int32_t* src, size_t len){
 
 // FreeRTOS low priority numbers denote low priority tasks. 
 // The idle task has priority zero (tskIDLE_PRIORITY).
-// audio and manager task priority must be the same so that the program can stop itself in case of errors
 #define FLASH_TASK_PRIORITY   1 // allow default task to run when FLASH task yields
 #define SCREEN_TASK_PRIORITY  3 // less than AUDIO_TASK_PRIORITY, more than osPriorityNormal (which is probably 1)
 #define AUDIO_TASK_PRIORITY   4
@@ -210,7 +209,7 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
   pv->audio_blocksize = size;
 
   if(audioTask != NULL){
-    BaseType_t yield;
+    BaseType_t yield = pdFALSE;
     // wake up audio task
     vTaskNotifyGiveFromISR(audioTask, &yield);
     portYIELD_FROM_ISR(yield);
