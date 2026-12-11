@@ -281,7 +281,7 @@ void MidiHandler::handleSettingsStoreCommand(uint8_t* data, uint16_t size){
 
 void MidiHandler::handleFirmwareUploadCommand(uint8_t* data, uint16_t size){
   int32_t ret = loader.handleFirmwareUpload(data, size);
-  if(ret == 0){
+  if(ret == 0 && loader.getDataSize() > 0){
     owl.setOperationMode(LOAD_MODE);
     setProgress((uint64_t)loader.getLoadedSize()*4095/loader.getDataSize(), "Loading");
   }
