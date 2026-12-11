@@ -1406,6 +1406,25 @@ static uint8_t  USBD_AUDIO_IsoINIncomplete (USBD_HandleTypeDef *pdev, uint8_t ep
   USBD_AUDIO_HandleTypeDef* haudio;
   haudio = (USBD_AUDIO_HandleTypeDef*)pdev->pClassData;  
   uint16_t current_sof = USB_SOF_NUMBER();
+  if(epnum != 0){
+    /* Newer HALs (H7 v1.11.0) abort each incomplete ISO IN endpoint, flush its
+       FIFO, then call this once per endpoint with its number. The endpoint is
+       disabled by then, so restart the transfer here. Older HALs pass 0 and
+       leave detection to the checks below. */
+#ifdef USE_USBD_RX_FB
+    if(epnum == (AUDIO_FB_EP & 0x0FU) && pdev->ep_in[epnum].is_used){
+      haudio->fb_soffn = current_sof;
+      USBD_LL_Transmit(pdev, AUDIO_FB_EP, haudio->fb_data.buf, AUDIO_FB_PACKET_SIZE);
+    }
+#endif
+#ifdef USE_USBD_AUDIO_TX
+    if(epnum == (AUDIO_TX_EP & 0x0FU) && pdev->ep_in[epnum].is_used){
+      haudio->tx_soffn = current_sof;
+      usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+    }
+#endif
+    return USBD_OK;
+  }
 #ifdef USE_USBD_RX_FB
   if(pdev->ep_in[AUDIO_FB_EP & 0xFU].is_used && 
      IS_ISO_IN_INCOMPLETE_EP(AUDIO_FB_EP & 0x0FU, current_sof, haudio->fb_soffn)){
@@ -1442,6 +1461,15 @@ static uint8_t  USBD_AUDIO_IsoINIncomplete (USBD_HandleTypeDef *pdev, uint8_t ep
   */
 static uint8_t  USBD_AUDIO_IsoOutIncomplete (USBD_HandleTypeDef *pdev, uint8_t epnum)
 {
+#ifdef USE_USBD_AUDIO_RX
+  /* Newer HALs (H7 v1.11.0) abort an incomplete ISO OUT endpoint before calling
+     this with its number, so it has to be re-armed. Older HALs pass 0 and leave
+     the endpoint enabled. */
+  if(epnum != 0 && epnum == (AUDIO_RX_EP & 0x0FU) && pdev->ep_out[epnum].is_used){
+    USBD_AUDIO_HandleTypeDef* haudio = (USBD_AUDIO_HandleTypeDef*)pdev->pClassData;
+    USBD_LL_PrepareReceive(pdev, AUDIO_RX_EP, (uint8_t*)haudio->audio_rx_transmit, AUDIO_RX_PACKET_SIZE);
+  }
+#endif
   return USBD_OK;
 }
 

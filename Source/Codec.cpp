@@ -50,15 +50,30 @@ uint16_t Codec::getBlockSize(){
 #define min(a,b) ((a)<(b)?(a):(b))
 #endif
 
+/* Block size must be a power of two: the sample counter (getSampleCounter)
+ * and the DMA double buffering rely on it. Clamp to [4, CODEC_BLOCKSIZE]
+ * and round down to the nearest power of two. */
+static_assert((CODEC_BLOCKSIZE & (CODEC_BLOCKSIZE - 1)) == 0, "CODEC_BLOCKSIZE must be a power of two");
+static_assert((AUDIO_BLOCK_SIZE & (AUDIO_BLOCK_SIZE - 1)) == 0, "AUDIO_BLOCK_SIZE must be a power of two");
+
+static uint16_t validBlockSize(uint16_t size){
+  size = std::clamp(size, (uint16_t)4, (uint16_t)CODEC_BLOCKSIZE);
+  while(size & (size - 1))
+    size &= size - 1; // clear lowest set bit until one remains
+  return size;
+}
+
 void Codec::init(){
-  codec_blocksize = std::clamp(settings.audio_blocksize, (uint16_t)4, (uint16_t)CODEC_BLOCKSIZE);
+  settings.audio_blocksize = validBlockSize(settings.audio_blocksize);
+  codec_blocksize = settings.audio_blocksize;
   codec_init();
 }
 
 void Codec::reset(){
   stop();
   // this is called when blocksize is changed
-  codec_blocksize = std::clamp(settings.audio_blocksize, (uint16_t)4, (uint16_t)CODEC_BLOCKSIZE);
+  settings.audio_blocksize = validBlockSize(settings.audio_blocksize);
+  codec_blocksize = settings.audio_blocksize;
   codec_reset();
   start();
 }
@@ -277,6 +292,14 @@ void Codec::start(){
     ret = HAL_SAI_Receive_DMA(&HSAI_RX, (uint8_t*)codec_rxbuf, codec_blocksize*AUDIO_CHANNELS*2);
 #endif
   ASSERT(ret == HAL_OK, "Failed to start SAI DMA");
+  // Only one stream drives audioCallback: disable the other stream's
+  // half/full transfer interrupts, which would only run empty callbacks.
+  // Its transfer error interrupt stays enabled.
+#ifdef USE_CS4271
+  __HAL_DMA_DISABLE_IT(HSAI_TX.hdmatx, DMA_IT_HT | DMA_IT_TC);
+#else // PCM3168A
+  __HAL_DMA_DISABLE_IT(HSAI_RX.hdmarx, DMA_IT_HT | DMA_IT_TC);
+#endif
 }
 
 void Codec::pause(){
