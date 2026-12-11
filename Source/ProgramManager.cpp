@@ -126,7 +126,7 @@ void usbd_tx_convert(int32_t* src, size_t len){
     size_t cap = space > USBD_AUDIO_TX_CHANNELS ? space - USBD_AUDIO_TX_CHANNELS : 0;
 #if USBD_AUDIO_TX_CHANNELS != AUDIO_CHANNELS
     // len counts AUDIO_CHANNELS samples per frame, the buffer takes USBD_AUDIO_TX_CHANNELS
-    cap = cap / USBD_AUDIO_TX_CHANNELS * AUDIO_CHANNELS;
+    cap = (cap / USBD_AUDIO_TX_CHANNELS) * AUDIO_CHANNELS; // whole frames
 #endif
     if(cap < len){
       // tx buffer overflow
