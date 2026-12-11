@@ -1095,11 +1095,11 @@ static uint8_t  USBD_AUDIO_DataIn (USBD_HandleTypeDef *pdev,
       haudio->audio_tx_active = 1;
       // Start with the average fill at the target: the codec block in progress
       // arrives in one go later, so start that much more than half a block above.
-      size_t block = codec.getBlockSize() * frame;
-      size_t pending = (codec.getSampleCounter() / AUDIO_CHANNELS) * frame;
-      size_t delay = target + block / 2 - (pending < block ? pending : block);
-      if(delay > tx_buffer.getSize() - frame)
-        delay = tx_buffer.getSize() - frame;
+      // Signed: with a block larger than the buffer was sized for, this can go negative.
+      int block = codec.getBlockSize() * frame;
+      int pending = (codec.getSampleCounter() / AUDIO_CHANNELS) * frame;
+      int delay = (int)target + block / 2 - (pending < block ? pending : block);
+      delay = std::clamp(delay, (int)nominal, (int)(tx_buffer.getSize() - nominal));
       tx_buffer.setDelay(delay);
       available = tx_buffer.getReadCapacity();
       tx_level = target << TX_LEVEL_SHIFT;
@@ -1109,7 +1109,11 @@ static uint8_t  USBD_AUDIO_DataIn (USBD_HandleTypeDef *pdev,
     tx_level += available - (tx_level >> TX_LEVEL_SHIFT);
 
     size_t len = nominal;
-    if(tx_adjust_wait){
+    if(tx_buffer.getSize() - available < nominal){
+      // nearly full: don't wait for the average, send one frame more now
+      len += frame;
+      tx_adjust_wait = TX_ADJUST_PACKETS;
+    }else if(tx_adjust_wait){
       tx_adjust_wait--;
     }else{
       size_t level = tx_level >> TX_LEVEL_SHIFT;
