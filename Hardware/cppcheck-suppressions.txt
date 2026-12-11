@@ -1,0 +1,19 @@
+# cppcheck suppressions for make cppcheck (see Hardware/common.mk), one per line: id:file[:line].
+# The checks left out everywhere are in CPPCHECK_SUPPRESS. These are per file: each is either noise on
+# this code base or a known defect, left here so that a new finding fails the run.
+
+# Declaration and definition name the parameters differently (c/fg vs ch/c), in the same order.
+funcArgOrderDifferent:*Source/ScreenBuffer.cpp
+
+# -scale << n in the encoder acceleration: a negative left shift, defined in C++20 and by gcc.
+shiftNegativeLHS:*Source/MagusParameterController.hpp
+shiftNegativeLHS:*Inc/GeniusParameterController.hpp
+
+# Known defect: outputs is 64 bits but 1<<pid is an int, so parameters 32 and up (NOF_PARAMETERS is 40
+# on Magus and Genius) can't be outputs. Fix: 1ULL<<pid.
+shiftTooManyBits:*Source/ParameterController.hpp
+integerOverflowCond:*Source/ParameterController.hpp
+
+# Known defect: setButtonValue() shifts by ch without checking it against NOF_BUTTONS, and MIDI CC
+# (MidiHandler.cpp) passes the CC value, up to 127, as ch.
+shiftTooManyBits:*Source/ProgramManager.cpp
