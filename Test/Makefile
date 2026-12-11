@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest SysexTest FirmwareLoaderTest SystemMidiReaderTest
+TESTS = BitStateTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
@@ -32,6 +32,9 @@ $(BUILD)/FirmwareLoaderTest: FirmwareLoaderTest.cpp $(BUILD)/sysex.o $(BUILD)/cr
 $(BUILD)/include/FirmwareLoader.hpp: ../Source/FirmwareLoader.hpp
 	@mkdir -p $(dir $@)
 	cp $< $@
+
+$(BUILD)/MidiStreamReaderTest: MidiStreamReaderTest.cpp ../Source/MidiStreamReader.cpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) $^ -o $@
 
 # stubs/hardware.h stands in for a board's hardware.h.
 $(BUILD)/SystemMidiReaderTest: SystemMidiReaderTest.cpp ../Source/MidiReader.cpp $(wildcard stubs/*.h) | $(BUILD)
