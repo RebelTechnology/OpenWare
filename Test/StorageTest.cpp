@@ -137,6 +137,13 @@ static void indexFull(){
   CHECK(reported("Too many resources"));
   CHECK(storage.getNumberOfResources() <= MAX_RESOURCE_HEADERS);
   CHECK(matches("r0", makeData(100, 0)));
+  // erasing one makes room for another, without an explicit index()
+  CHECK(storage.eraseResource("r3"));
+  errors.clear();
+  CHECK(store("again", makeData(100, 1000)) > 0);
+  CHECK(errors.empty());
+  CHECK(matches("again", makeData(100, 1000)));
+  CHECK(storage.getResourceByName("r3") == NULL);
   // more resources in flash than the index holds: index them without overrunning it
   uint32_t address = 0;
   for(size_t i = 0; i < 60; ++i){

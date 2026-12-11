@@ -256,6 +256,8 @@ bool Storage::eraseResource(Resource* resource){
     status = flash_write(address, (uint8_t*)resource->getHeader(), 4) == 0; // write new magic
 #endif
   }
+  // rebuild the index so its entry can be reused; resource is stale after this
+  index();
   return status;
 }
 
@@ -446,7 +448,6 @@ size_t Storage::writeResource(ResourceHeader* header){
   }
   if(old){
     eraseResource(old); // mark as deleted if it exists but is non-identical
-    index(); // its entry becomes free
   }
   // the resource must end before the end of storage, so a free header follows it
   if(length >= getFreeSize(flags)){
