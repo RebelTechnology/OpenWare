@@ -45,8 +45,15 @@
 
 /* Total size of the OUT audio transfer buffer */
 #define AUDIO_RX_TOTAL_BUF_SIZE                       (AUDIO_RX_PACKET_SIZE * USBD_AUDIO_BUFFER_PACKETS)
+/* Number of packets in the IN (to host) audio buffer. The audio task writes a whole
+ * codec block at a time while USB reads one packet per ms, so the buffer must hold two
+ * blocks plus some packets of headroom. */
+#ifndef USBD_AUDIO_TX_BUFFER_PACKETS
+#define USBD_AUDIO_TX_BUFFER_PACKETS                  ((2*AUDIO_BLOCK_SIZE + AUDIO_TX_SAMPLES_PER_MS - 1) / AUDIO_TX_SAMPLES_PER_MS + 4)
+#endif
+
 /* Total size of the IN transfer buffer */
-#define AUDIO_TX_TOTAL_BUF_SIZE                       (AUDIO_TX_PACKET_SIZE * USBD_AUDIO_BUFFER_PACKETS)
+#define AUDIO_TX_TOTAL_BUF_SIZE                       (AUDIO_TX_PACKET_SIZE * USBD_AUDIO_TX_BUFFER_PACKETS)
 
 #define MIDI_TX_PACKET_SIZE                           0x40
 #define MIDI_RX_PACKET_SIZE                           0x40
