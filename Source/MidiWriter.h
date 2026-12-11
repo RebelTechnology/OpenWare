@@ -2,6 +2,7 @@
 #define _MidiWriter_h_
 
 #include <inttypes.h>
+#include <stddef.h>
 #include "device.h"
 #include "MidiMessage.h"
 #include "MidiStatus.h"
@@ -23,6 +24,8 @@ public:
   void sendErrorMessage(const char* msg);
   void send(MidiMessage msg);
   
+  /** number of sysex data bytes that can be queued without dropping any */
+  size_t getSysExCapacity();
   void transmit();
 };
 

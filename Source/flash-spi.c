@@ -109,7 +109,24 @@ void spi_read_page(uint32_t address, uint8_t* data, uint16_t length){
   cmd[0] = INST_FAST_READ_EN;
   HAL_SPI_Transmit(FLASH_SPIConfig, cmd, 4, 100);
   HAL_SPI_Receive(FLASH_SPIConfig, data, 1, 100); // 8 dummy cycles
+#ifdef SPI_CR1_MASRX
+  /* H7: in receive-only mode the master clocks without pause, so an interrupt
+   * during a polled read overruns the RX FIFO, and the read times out with
+   * the rest of the buffer unread. Read in chunks with interrupts masked:
+   * 256 bytes take about 70 us at 30 MHz. The flash keeps streaming
+   * sequential bytes while it is selected. */
+  while(length){
+    uint16_t len = length > 256 ? 256 : length;
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    HAL_SPI_Receive(FLASH_SPIConfig, data, len, 100);
+    __set_PRIMASK(primask);
+    data += len;
+    length -= len;
+  }
+#else
   HAL_SPI_Receive(FLASH_SPIConfig, data, length, 100);
+#endif
 #endif
   
   flash_Deselect();
