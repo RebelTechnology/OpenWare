@@ -29,6 +29,15 @@
 // TODO: not static/global; move the buffers out of this compilation unit
 CircularBuffer<audio_t> rx_buffer;
 CircularBuffer<audio_t> tx_buffer;
+#ifdef USE_USBD_AUDIO_TX
+// TX rate control: average fill level and packets until the next adjustment
+#define TX_LEVEL_SHIFT     4  // average over about 16 packets
+#define TX_ADJUST_PACKETS  16 // at most one adjustment every 16 ms (1300 ppm)
+#define TX_LEVEL_DEADBAND  8  // frames either side of the target
+static size_t tx_level;
+static uint8_t tx_adjust_wait;
+static size_t tx_packet_bytes = AUDIO_TX_PACKET_SIZE; // length of the last packet, for resends
+#endif
 
 #define AUDIO_SAMPLE_FREQ(frq)           (uint8_t)(frq), (uint8_t)((frq >> 8)), (uint8_t)((frq >> 16))
 #define AUDIO_FREQ_FROM_DATA(bytes)      ((((uint32_t)((bytes)[2]))<<16)|(((uint32_t)((bytes)[1]))<<8)|(((uint32_t)((bytes)[0]))))
@@ -915,7 +924,8 @@ static uint8_t USBD_AUDIO_SetInterfaceAlternate(USBD_HandleTypeDef *pdev,
 
 	/* send first empty audio data packet */
 	memset(haudio->audio_tx_transmit, 0, AUDIO_TX_MAX_PACKET_SIZE);
-	usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+	tx_packet_bytes = AUDIO_TX_PACKET_SIZE;
+	usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
       }
       haudio->tx_alt_setting = new_alt;
     }
@@ -1072,36 +1082,60 @@ static uint8_t  USBD_AUDIO_DataIn (USBD_HandleTypeDef *pdev,
 #ifdef USE_USBD_AUDIO_TX
   case AUDIO_TX_EP: {
     haudio->tx_soffn = USB_SOF_NUMBER();
-    
-    size_t len = AUDIO_TX_PACKET_SIZE/sizeof(audio_t);
-    size_t capacity = tx_buffer.getReadCapacity();
-    capacity += codec.getSampleCounter();
-    // Round down to nearest frame
-    capacity = (capacity / USBD_AUDIO_TX_CHANNELS) * USBD_AUDIO_TX_CHANNELS;
+    /* The audio task writes a whole codec block at a time and USB reads a packet
+     * per ms, so the fill level is a sawtooth one block high. Steer on its
+     * average, kept at half the buffer, by sending one frame more or less than
+     * nominal, at most once per TX_ADJUST_PACKETS packets. */
+    constexpr size_t frame = USBD_AUDIO_TX_CHANNELS;
+    constexpr size_t nominal = AUDIO_TX_SAMPLES_PER_MS * frame;
+    const size_t target = (tx_buffer.getSize() / 2 / frame) * frame;
+    size_t available = tx_buffer.getReadCapacity();
 
     if(haudio->audio_tx_active == 0){
       haudio->audio_tx_active = 1;
-      // Initialise read position to 1/2 buffer from current write position.
-      // Read pos is zero, so write pos == capacity
-      tx_buffer.setReadIndex(capacity + tx_buffer.getSize()/2);
-      capacity = 0;
+      // Start with the average fill at the target: the codec block in progress
+      // arrives in one go later, so start that much more than half a block above.
+      // Signed: with a block larger than the buffer was sized for, this can go negative.
+      int block = codec.getBlockSize() * frame;
+      int pending = (codec.getSampleCounter() / AUDIO_CHANNELS) * frame;
+      int delay = (int)target + block / 2 - (pending < block ? pending : block);
+      delay = std::clamp(delay, (int)nominal, (int)(tx_buffer.getSize() - nominal));
+      tx_buffer.setDelay(delay);
+      available = tx_buffer.getReadCapacity();
+      tx_level = target << TX_LEVEL_SHIFT;
+      tx_adjust_wait = TX_ADJUST_PACKETS;
     }
-    // decide if we should send one set of samples more or less than expected
-    constexpr size_t margin = AUDIO_TX_PACKET_SIZE/sizeof(audio_t);
-    if(capacity && capacity < margin){
-      // read capacity too low: slow down
-      len -= USBD_AUDIO_TX_CHANNELS;
-      if(capacity < len){
-        // tx buffer underflow
-        USBD_ErrLog("tx unf %d %d", (int)capacity, (int)len);
-        len = capacity;
+    // exponential average of the fill level, in samples << TX_LEVEL_SHIFT
+    tx_level += available - (tx_level >> TX_LEVEL_SHIFT);
+
+    size_t len = nominal;
+    if(tx_buffer.getSize() - available < nominal){
+      // nearly full: don't wait for the average, send one frame more now
+      len += frame;
+      tx_adjust_wait = TX_ADJUST_PACKETS;
+    }else if(tx_adjust_wait){
+      tx_adjust_wait--;
+    }else{
+      size_t level = tx_level >> TX_LEVEL_SHIFT;
+      if(level + TX_LEVEL_DEADBAND * frame < target){
+        // codec is slower than the host: send one frame less
+        len -= frame;
+        tx_adjust_wait = TX_ADJUST_PACKETS;
+      }else if(level > target + TX_LEVEL_DEADBAND * frame){
+        // codec is faster than the host: send one frame more
+        len += frame;
+        tx_adjust_wait = TX_ADJUST_PACKETS;
       }
-    }else if(tx_buffer.getSize() - capacity < margin){
-      // write capacity too low: speed up
-      len += USBD_AUDIO_TX_CHANNELS;
+    }
+    available = (available / frame) * frame;
+    if(available < len){
+      // tx buffer underflow
+      USBD_ErrLog("tx unf %d %d", (int)available, (int)len);
+      len = available;
     }
     tx_buffer.read((audio_t*)haudio->audio_tx_transmit, len);
-    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, len*sizeof(audio_t));
+    tx_packet_bytes = len*sizeof(audio_t);
+    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
     break;
   }
 #endif
@@ -1425,7 +1459,8 @@ static uint8_t  USBD_AUDIO_IsoINIncomplete (USBD_HandleTypeDef *pdev, uint8_t ep
 #ifdef USE_USBD_AUDIO_TX
     if(epnum == (AUDIO_TX_EP & 0x0FU) && pdev->ep_in[epnum].is_used){
       haudio->tx_soffn = current_sof;
-      usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+      // resend the same packet, with the same length
+      usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
     }
 #endif
     return USBD_OK;
@@ -1450,8 +1485,8 @@ static uint8_t  USBD_AUDIO_IsoINIncomplete (USBD_HandleTypeDef *pdev, uint8_t ep
     // debugMessage("isoctx", current_sof);
     // host has not collected data
     // let's not increment readhead
-    // todo: write same amount of data as last time
-    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+    // resend the same packet, with the same length
+    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
   }
 #endif
   return USBD_OK;
