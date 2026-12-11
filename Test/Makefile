@@ -1,35 +1,39 @@
 # Host unit tests: make -C Test
+# Test binaries and intermediate files go to build/.
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
+BUILD = build
 TESTS = BitStateTest SysexTest FirmwareLoaderTest
 
-test: $(TESTS)
-	@for t in $(TESTS); do ./$$t || exit 1; done
+test: $(addprefix $(BUILD)/,$(TESTS))
+	@for t in $^; do ./$$t || exit 1; done
 
-%: %.cpp
+$(BUILD):
+	@mkdir -p $@
+
+$(BUILD)/%: %.cpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) $< -o $@
 
 # Tests that read and write buffers also run with AddressSanitizer.
 ASAN = -fsanitize=address,undefined -fno-sanitize-recover=all
 
-build/%.o: ../Source/%.c
-	@mkdir -p build
+$(BUILD)/%.o: ../Source/%.c | $(BUILD)
 	$(CC) -O1 -Wall -Wextra $(ASAN) -I../Source -c $< -o $@
 
-SysexTest: SysexTest.cpp build/sysex.o
+$(BUILD)/SysexTest: SysexTest.cpp $(BUILD)/sysex.o | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) $^ -o $@
 
 # FirmwareLoaderTest takes the stand-ins in stubs/ before Source/. A quoted
 # include is looked up next to the including file first, so the header under
-# test is compiled from a copy in build/.
-FirmwareLoaderTest: FirmwareLoaderTest.cpp build/sysex.o build/crc32.o build/FirmwareLoader.hpp $(wildcard stubs/*.h)
-	$(CXX) -std=c++17 -O1 -Wall -Wextra $(ASAN) -Ibuild -Istubs -I../Source $(filter %.cpp %.o,$^) -o $@
+# test is compiled from a copy in build/include/.
+$(BUILD)/FirmwareLoaderTest: FirmwareLoaderTest.cpp $(BUILD)/sysex.o $(BUILD)/crc32.o $(BUILD)/include/FirmwareLoader.hpp $(wildcard stubs/*.h)
+	$(CXX) -std=c++17 -O1 -Wall -Wextra $(ASAN) -I$(BUILD)/include -Istubs -I../Source $(filter %.cpp %.o,$^) -o $@
 
-build/FirmwareLoader.hpp: ../Source/FirmwareLoader.hpp
-	@mkdir -p build
+$(BUILD)/include/FirmwareLoader.hpp: ../Source/FirmwareLoader.hpp
+	@mkdir -p $(dir $@)
 	cp $< $@
 
 clean:
-	rm -rf $(TESTS) build
+	rm -rf $(BUILD)
 
 .PHONY: test clean
