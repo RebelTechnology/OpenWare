@@ -100,6 +100,11 @@ LoopFillZerobss:
   cmp  r2, r3
   bcc  FillZerobss
 
+/* Weak so that linker scripts without a .dmadata section (e.g. the bootloader)
+   still link: both symbols then resolve to 0 and the fill loop is skipped. */
+  .weak  _DMA_DATA
+  .weak  _DMA_DATA_END
+
 /* Zero fill the .dmadata section (NOLOAD, so not covered by .bss).
    Enable the D2 SRAM1/2/3 clocks first (RCC_AHB2ENR bits 29-31).
    Caches and MPU are still off here, so no cache maintenance is needed. */
