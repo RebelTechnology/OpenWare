@@ -1,0 +1,4 @@
+build/
+BitStateTest
+SysexTest
+*.dSYM/
