@@ -35,7 +35,12 @@
 #define MAX_RESOURCE_HEADERS         MAX_SPI_FLASH_HEADERS
 #else
 #define USE_FLASH
+#ifdef USE_NOR_FLASH
 #define MAX_RESOURCE_HEADERS         (8+MAX_SPI_FLASH_HEADERS)
+#else
+// internal flash only: every patch and resource the registry holds, and the free entry
+#define MAX_RESOURCE_HEADERS         (MAX_NUMBER_OF_PATCHES+MAX_NUMBER_OF_RESOURCES+1)
+#endif
 #endif
 
 #ifndef AUDIO_OUTPUT_GAIN

@@ -264,11 +264,19 @@ void MidiHandler::handleFlashEraseCommand(uint8_t* data, uint16_t size){
 void MidiHandler::handleFirmwareFlashCommand(uint8_t* data, uint16_t size){
   if(loader.isReady() && size == 5){
     uint32_t checksum = loader.decodeInt(data);
-    if(checksum == loader.getChecksum()){
+    // A firmware image starts with its vector table: the reset vector must
+    // point into the image at the application address. This rejects a
+    // bootloader image, which would otherwise be written after the bootloader.
+    extern char _BOOTLOADER_END;
+    uint32_t start = (uint32_t)&_BOOTLOADER_END;
+    uint32_t reset = loader.getDataSize() >= 8 ? ((uint32_t*)loader.getData())[1] : 0;
+    if(checksum != loader.getChecksum()){
+      error(PROGRAM_ERROR, "Invalid FLASH checksum");
+    }else if(reset < start || reset >= start + loader.getDataSize()){
+      error(PROGRAM_ERROR, "Not a firmware image");
+    }else{
       saveToFlash(FIRMWARE_SECTOR, loader.getData(), loader.getDataSize());
       loader.clear();
-    }else{
-      error(PROGRAM_ERROR, "Invalid FLASH checksum");
     }
   }else{
     error(PROGRAM_ERROR, "Invalid FLASH command");

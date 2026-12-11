@@ -43,6 +43,13 @@ SECTIONS
   } >FLASH
   _ISR_VECTOR_SIZE = _ISR_VECTOR_END - _ISR_VECTOR;
 
+  /* Version token, read by the firmware right after the vector table */
+  .bootloader_token :
+  {
+    . = ALIGN(4);
+    KEEP(*(.bootloader_token))
+  } >FLASH
+
   /* The program code and other data goes into FLASH */
   .text :
   {

@@ -208,8 +208,11 @@ SECTIONS
 
   .dmadata (NOLOAD) :
   {
+    . = ALIGN(4);
     PROVIDE (_DMA_DATA = .);
     *(.dmadata)
+    . = ALIGN(4);
+    PROVIDE (_DMA_DATA_END = .);
   } >DMA_D2
 
   .flash_storage (NOLOAD) :

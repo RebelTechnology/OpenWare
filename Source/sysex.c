@@ -7,8 +7,9 @@ size_t data_to_sysex(uint8_t *data, uint8_t *sysex, size_t len) {
   size_t retlen = 0;
   size_t cnt;
   uint8_t cnt7 = 0;
-  sysex[0] = 0;
   for(cnt = 0; cnt < len; cnt++) {
+    if(cnt7 == 0)
+      sysex[0] = 0; // header byte of a new group, written only when it has data
     uint8_t c = data[cnt] & 0x7F;
     uint8_t msb = data[cnt] >> 7;
     sysex[0] |= msb << cnt7;
@@ -16,7 +17,6 @@ size_t data_to_sysex(uint8_t *data, uint8_t *sysex, size_t len) {
     if(cnt7++ == 6) {
       sysex += 8;
       retlen += 8;
-      sysex[0] = 0;
       cnt7 = 0;
     }
   }

@@ -19,7 +19,7 @@ void MPU_Config(void){
   // TEX=1 C=0 B=0 S=1: Normal Non-cacheable
   extern char _DMA_DATA;
   MPU_InitStruct.Enable = MPU_REGION_ENABLE;
-  MPU_InitStruct.Number = 1 << region_number++; // MPU_REGION_NUMBER0
+  MPU_InitStruct.Number = region_number++; // MPU_REGION_NUMBER0
   MPU_InitStruct.BaseAddress = (uint32_t)&_DMA_DATA;
   MPU_InitStruct.Size = MPU_REGION_SIZE_64KB;
   MPU_InitStruct.SubRegionDisable = 0x0;
@@ -28,7 +28,7 @@ void MPU_Config(void){
   MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_ENABLE;
   MPU_InitStruct.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
   MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
-  MPU_InitStruct.IsBufferable = MPU_ACCESS_BUFFERABLE;
+  MPU_InitStruct.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
 #endif /* USE_ICACHE || USE_DCACHE */
 
@@ -40,7 +40,7 @@ void MPU_Config(void){
   // TEX=1 C=1 B=1 S=1: Normal Write-back, write and read allocate
   extern char _EXTRAM;
   MPU_InitStruct.Enable = MPU_REGION_ENABLE;
-  MPU_InitStruct.Number = 1 << region_number++;
+  MPU_InitStruct.Number = region_number++;
   MPU_InitStruct.BaseAddress = (uint32_t)&_EXTRAM;
   MPU_InitStruct.Size = MPU_REGION_SIZE_8MB;
   MPU_InitStruct.AccessPermission = MPU_REGION_FULL_ACCESS;
@@ -59,7 +59,7 @@ void MPU_Config(void){
   // AXISRAM D1 (+RAM) - write back with no write allocate, execute
   extern char _PLUSRAM;
   MPU_InitStruct.Enable           = MPU_REGION_ENABLE;
-  MPU_InitStruct.Number           = 1 << region_number++;
+  MPU_InitStruct.Number           = region_number++;
   MPU_InitStruct.BaseAddress      = (uint32_t)&_PLUSRAM ;
   MPU_InitStruct.Size             = MPU_REGION_SIZE_512KB;
   MPU_InitStruct.AccessPermission = MPU_REGION_FULL_ACCESS;
@@ -76,7 +76,7 @@ void MPU_Config(void){
 #ifdef USE_QSPI_FLASH
   // Strongly Ordered: TEX=0, C=0, B=0, Shareable=Yes
   MPU_InitStruct.Enable = MPU_REGION_ENABLE;
-  MPU_InitStruct.Number = 1 << region_number++;
+  MPU_InitStruct.Number = region_number++;
   MPU_InitStruct.BaseAddress = 0x90000000;
   MPU_InitStruct.Size = MPU_REGION_SIZE_8MB;
   MPU_InitStruct.AccessPermission = MPU_REGION_FULL_ACCESS;

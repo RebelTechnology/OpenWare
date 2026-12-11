@@ -61,6 +61,23 @@ public:
     return (ResourceHeader*)buffer;
   }
 
+  /* Largest upload the load buffer takes, not counting the resource header.
+   * The size symbols are weak: a link script without one leaves the upload
+   * bounded by MAX_SYSEX_PAYLOAD_SIZE only. */
+  size_t getCapacity(){
+#if defined OWL_XIBECA || defined USE_EXTERNAL_RAM
+    extern uint8_t _EXTRAM_SIZE __attribute__((weak));
+    size_t capacity = (size_t)&_EXTRAM_SIZE;
+#else
+    extern uint8_t _PATCHRAM_SIZE __attribute__((weak));
+    size_t capacity = (size_t)&_PATCHRAM_SIZE;
+#endif
+    if(capacity <= sizeof(ResourceHeader) ||
+       capacity - sizeof(ResourceHeader) > MAX_SYSEX_PAYLOAD_SIZE)
+      return MAX_SYSEX_PAYLOAD_SIZE;
+    return capacity - sizeof(ResourceHeader);
+  }
+
   void allocateBuffer(size_t size){
     size += sizeof(ResourceHeader);
 #if defined OWL_XIBECA
@@ -110,7 +127,7 @@ public:
     size = decodeInt(data+offset);
     offset += 5; // it takes five 7-bit values to encode four bytes
     // allocate memory
-    if(size > MAX_SYSEX_PAYLOAD_SIZE)
+    if(size > getCapacity())
       return setError("SysEx too big");
     allocateBuffer(size);
     packageIndex = 1;
@@ -118,7 +135,11 @@ public:
   }
 
   int32_t receiveFirmwarePackage(uint8_t* data, size_t length, size_t offset){
-    size_t len = sysex_to_data(data+offset, buffer+index, length-offset);
+    size_t encoded = length - offset; // caller checks length > offset
+    size_t decoded = encoded - (encoded + 7) / 8; // one header byte per 7 data bytes
+    if(decoded > getDataSize() - getLoadedSize())
+      return setError("SysEx package too big");
+    size_t len = sysex_to_data(data+offset, buffer+index, encoded);
     crc = crc32(buffer+index, len, crc);
     index += len;
     packageIndex++;
@@ -127,7 +148,7 @@ public:
 
   int32_t finishFirmwareUpload(uint8_t* data, size_t length, size_t offset){
     // last package: index and checksum
-    if(length < 5)
+    if(length < offset + 5)
       return setError("Missing checksum");
     uint32_t checksum = decodeInt(data+offset);
     if(crc != checksum)
@@ -136,10 +157,14 @@ public:
     return index;
   }
 
-  bool setResourceName(const char* name){
+  /* name: up to maxlen bytes, NUL terminated or ending with the message */
+  bool setResourceName(const char* data, size_t maxlen){
     ResourceHeader* header = getResourceHeader();
-    size_t len = strnlen(name, sizeof(ResourceHeader::name));
-    if(len > 0 && len < sizeof(ResourceHeader::name)){
+    char name[sizeof(ResourceHeader::name)];
+    size_t len = strnlen(data, maxlen < sizeof(name) ? maxlen : sizeof(name));
+    if(len > 0 && len < sizeof(name)){
+      memcpy(name, data, len);
+      name[len] = '\0';
       size_t datasize = getDataSize();
       if(datasize <= MAX_SYSEX_PAYLOAD_SIZE){
 	storage.writeResourceHeader(header, name, datasize, crc, RESOURCE_IN_MEMORY); // FLASH_DEFAULT_FLAGS);
@@ -160,6 +185,8 @@ public:
     size_t datasize = getDataSize();
     if(slot > MAX_NUMBER_OF_PATCHES){
       setError("Invalid STORE slot");
+    }else if(datasize < sizeof(ProgramHeader)){
+      setError("Patch too small");
     }else if(program->magic != 0XDADAC0DE){
       setError("Invalid patch magic");
     }else if(datasize > MAX_SYSEX_PROGRAM_SIZE){
@@ -174,6 +201,8 @@ public:
 
   int32_t handleFirmwareUpload(uint8_t* data, size_t length){
     size_t offset = 3;
+    if(length <= offset + 5)
+      return setError("Invalid SysEx package");
     size_t idx = decodeInt(data+offset);
     offset += 5;
     if(idx == 0)

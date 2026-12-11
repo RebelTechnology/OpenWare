@@ -88,10 +88,10 @@ void usbd_rx_convert(int32_t* dst, size_t len){
     if(cap < len){
       // rx buffer underflow
       memset(dst+cap, 0, (len - cap)*sizeof(int32_t));
-      len = cap;
 #ifdef DEBUG_USBD_AUDIO
       debugMessage("rx unf", (int)(len - cap));
 #endif
+      len = cap;
     }
 #if USBD_AUDIO_RX_CHANNELS == AUDIO_CHANNELS
 #if AUDIO_BITS_PER_SAMPLE == 32
@@ -121,14 +121,19 @@ void usbd_rx_convert(int32_t* dst, size_t len){
 void usbd_tx_convert(int32_t* src, size_t len){
   CircularBuffer<audio_t>* tx = usbd_tx;
   if(tx){
-    size_t cap = tx->getWriteCapacity() - USBD_AUDIO_TX_CHANNELS;
     // leave a bit of space to prevent wrapping read/write pointers
+    size_t space = tx->getWriteCapacity();
+    size_t cap = space > USBD_AUDIO_TX_CHANNELS ? space - USBD_AUDIO_TX_CHANNELS : 0;
+#if USBD_AUDIO_TX_CHANNELS != AUDIO_CHANNELS
+    // len counts AUDIO_CHANNELS samples per frame, the buffer takes USBD_AUDIO_TX_CHANNELS
+    cap = (cap / USBD_AUDIO_TX_CHANNELS) * AUDIO_CHANNELS; // whole frames
+#endif
     if(cap < len){
       // tx buffer overflow
-      len = cap;
 #ifdef DEBUG_USBD_AUDIO
       debugMessage("tx ovf", (int)(len - cap));
 #endif
+      len = cap;
     }
 #if USBD_AUDIO_TX_CHANNELS == AUDIO_CHANNELS
 #if false // AUDIO_BITS_PER_SAMPLE == 32
@@ -159,7 +164,6 @@ void usbd_tx_convert(int32_t* src, size_t len){
 
 // FreeRTOS low priority numbers denote low priority tasks. 
 // The idle task has priority zero (tskIDLE_PRIORITY).
-// audio and manager task priority must be the same so that the program can stop itself in case of errors
 #define FLASH_TASK_PRIORITY   1 // allow default task to run when FLASH task yields
 #define SCREEN_TASK_PRIORITY  3 // less than AUDIO_TASK_PRIORITY, more than osPriorityNormal (which is probably 1)
 #define AUDIO_TASK_PRIORITY   4
@@ -210,7 +214,7 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
   pv->audio_blocksize = size;
 
   if(audioTask != NULL){
-    BaseType_t yield;
+    BaseType_t yield = pdFALSE;
     // wake up audio task
     vTaskNotifyGiveFromISR(audioTask, &yield);
     portYIELD_FROM_ISR(yield);

@@ -43,6 +43,11 @@ extern "C" {
 }
 
 static SerialBuffer<USB_HOST_RX_BUFF_SIZE> rxbuffer;
+// Bulk IN transfers land here, never in rxbuffer: the host controller writes
+// a whole packet regardless of the space left before the ring buffer wraps.
+#define USBH_MIDI_RX_PACKET_SIZE 64
+static uint8_t rxpacket[USBH_MIDI_RX_PACKET_SIZE];
+static volatile uint32_t rxoverflows = 0;
 static MIDI_HandleTypeDef staticMidiHandle;
 
 static USBH_StatusTypeDef USBH_MIDI_InterfaceInit (USBH_HandleTypeDef *phost){
@@ -287,11 +292,11 @@ USBH_StatusTypeDef  USBH_MIDI_Receive(USBH_HandleTypeDef *phost, uint8_t *pbuff,
 
     if((MIDI_Handle->state == MIDI_IDLE_STATE) || (MIDI_Handle->state == MIDI_TRANSFER_DATA)){
       MIDI_Handle->pRxData = pbuff;
-      MIDI_Handle->RxDataLength = length;
+      MIDI_Handle->RxDataLength = length < MIDI_Handle->InEpSize ? length : MIDI_Handle->InEpSize;
       MIDI_Handle->state = MIDI_TRANSFER_DATA;
       USBH_BulkReceiveData(phost,
 			   MIDI_Handle->pRxData,
-			   MIDI_Handle->InEpSize,
+			   MIDI_Handle->RxDataLength,
 			   MIDI_Handle->InPipe);
       Status = USBH_OK;
 #if (USBH_USE_OS == 1)
@@ -404,16 +409,22 @@ bool usbh_midi_ready(void){
 void USBH_MIDI_ReceiveCallback(USBH_HandleTypeDef *phost, uint8_t* data, size_t len){
   // len is always 64 at this point, even if only 4 bytes of data is transferred
   // it appears some drivers (e.g. WinXP) send 0-padded 64-length packets
+  if(len > sizeof(rxpacket))
+    len = sizeof(rxpacket);
   size_t sz = 0;
-  while(sz<len && data[sz] != 0)
+  while(sz+4 <= len && data[sz] != 0)
     sz += 4;
-  rxbuffer.incrementWriteHead(sz);
-  USBH_MIDI_Receive(phost, rxbuffer.getWriteHead(), rxbuffer.getContiguousWriteCapacity());
+  // keep one byte free so a full buffer is not mistaken for an empty one
+  if(sz < rxbuffer.getWriteCapacity())
+    rxbuffer.push(data, sz);
+  else
+    rxoverflows++; // no room: drop the whole packet
+  USBH_MIDI_Receive(phost, rxpacket, sizeof(rxpacket));
 }
 
 void usbh_midi_begin(){
   extern USBH_HandleTypeDef USBH_HANDLE; // defined in usb_host.c
-  USBH_MIDI_Receive(&USBH_HANDLE, rxbuffer.getWriteHead(), rxbuffer.getContiguousWriteCapacity());
+  USBH_MIDI_Receive(&USBH_HANDLE, rxpacket, sizeof(rxpacket));
 }
 
 void usbh_midi_tx(uint8_t* buffer, uint32_t length){

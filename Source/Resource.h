@@ -17,8 +17,8 @@
 #define RESOURCE_ERASED_MAGIC    0xDADA0000
 #define RESOURCE_FREE_MAGIC      0xffffffff
 
-#define INTERNAL_STORAGE_BEGIN ((uint32_t)&_FLASH_STORAGE_BEGIN)
-#define INTERNAL_STORAGE_END   ((uint32_t)&_FLASH_STORAGE_END)
+#define INTERNAL_STORAGE_BEGIN ((uintptr_t)&_FLASH_STORAGE_BEGIN)
+#define INTERNAL_STORAGE_END   ((uintptr_t)&_FLASH_STORAGE_END)
 #define INTERNAL_STORAGE_SIZE  (INTERNAL_STORAGE_END - INTERNAL_STORAGE_BEGIN)
 extern char _FLASH_STORAGE_BEGIN;
 extern char _FLASH_STORAGE_END;
@@ -55,13 +55,18 @@ public:
    * @return false if the resource is null, free, or corrupt.
    */
   bool isValidSize(){
-    if(isInMemory()){
+    if(!header || isFree()){
+      return false;
+    }else if(isInMemory()){
       return getTotalSize() >  sizeof(ResourceHeader);
     }else if(isMemoryMapped()){
-      return uint32_t(header) + getTotalSize() < INTERNAL_STORAGE_END;
+      // check the size first: a corrupt size can wrap the sum below
+      return header->size < INTERNAL_STORAGE_SIZE &&
+	uintptr_t(header) + getTotalSize() < INTERNAL_STORAGE_END;
 #ifdef USE_NOR_FLASH
-    }else if(!isFree()){
-      return getAddress() + getTotalSize() < EXTERNAL_STORAGE_SIZE;
+    }else{
+      return header->size < EXTERNAL_STORAGE_SIZE &&
+	getAddress() + getTotalSize() < EXTERNAL_STORAGE_SIZE;
 #endif
     }
     return false;
@@ -73,11 +78,11 @@ public:
     return isValid() && (header->flags & RESOURCE_SYSTEM_RESOURCE);
   }
   bool isInMemory(){
-    return !isFree() && header->flags & RESOURCE_IN_MEMORY;
+    return header && !isFree() && (header->flags & RESOURCE_IN_MEMORY);
   }
   bool isMemoryMapped(){
     if(isFree()) // we can't look at the flags because they will be all ones 
-      return uint32_t(header) >= INTERNAL_STORAGE_BEGIN && uint32_t(header) < INTERNAL_STORAGE_END;
+      return uintptr_t(header) >= INTERNAL_STORAGE_BEGIN && uintptr_t(header) < INTERNAL_STORAGE_END;
     else
       return header && (header->flags & RESOURCE_MEMORY_MAPPED);
   }

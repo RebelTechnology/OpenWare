@@ -4,44 +4,34 @@
 #include <inttypes.h>
 #include "MidiStatus.h"
 #include "MidiMessage.h"
-#include "device.h"
 
-enum MidiReaderStatus {
-  READY_STATUS, INCOMPLETE_STATUS, ERROR_STATUS
-};
-
+/**
+ * Parses a serial MIDI byte stream into USB MIDI event packets, one byte at a
+ * time. read() returns an empty message (packed == 0) until a packet is
+ * complete. Handles running status, system realtime bytes anywhere in the
+ * stream, and sysex split into 3-byte packets ending with EOX1, EOX2 or EOX3.
+ */
 class MidiStreamReader {
 protected:
   uint8_t buffer[3];
-  static const int size = sizeof(buffer);
-  MidiReaderStatus status;
-  unsigned char runningStatus;
-  int pos;
-  uint8_t cn; // Cable Number (CN) for USB MIDI 
-private:
+  uint8_t pos;            // bytes in buffer
+  uint8_t runningStatus;  // last channel status byte, or 0
+  bool sysex;             // inside a sysex message
+  uint8_t cn;             // Cable Number (CN) for USB MIDI, in the high nibble
 public:
-  MidiStreamReader(uint8_t cn) : 
-    status(READY_STATUS), 
-    runningStatus(0), 
-    pos(0), cn(cn<<4) {
-  }
-
-  ~MidiStreamReader(){
-  }
+  MidiStreamReader(uint8_t cn) :
+    pos(0), runningStatus(0), sysex(false), cn(cn<<4) {}
 
   void clear(){
-    runningStatus = buffer[0];
     pos = 0;
-    status = READY_STATUS;
-  }
-
-  unsigned char* getMessage(int& length){
-    length = pos;
-    return buffer;
+    runningStatus = 0;
+    sysex = false;
   }
 
   MidiMessage read(unsigned char data);
-};
 
+private:
+  MidiMessage endSysex();
+};
 
 #endif /* _MidiStreamReader_h_ */

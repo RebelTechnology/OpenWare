@@ -29,6 +29,8 @@ public:
   }
   bool readMidiFrame(uint8_t* frame);
   void reset();
+private:
+  bool appendSysEx(const uint8_t* data, size_t len);
 };
 
 #endif /* _MidiReader_h_ */
