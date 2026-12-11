@@ -76,7 +76,7 @@ class MidiMessage {
     return data[3];
   }
   uint8_t getProgramChange(){
-    return data[1];
+    return data[2];
   }
   /**
    * Get pitch bend value as a signed integer between -8192 and 8191
