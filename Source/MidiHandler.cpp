@@ -369,7 +369,7 @@ void MidiHandler::handleFirmwareStoreCommand(uint8_t* data, uint16_t size){
 void MidiHandler::handleFirmwareSaveCommand(uint8_t* data, uint16_t size){
   if(loader.isReady() && size > 1){
     const char* name = (const char*)data;
-    if(loader.setResourceName(name))
+    if(loader.setResourceName(name, size))
       program.saveToFlash(0, loader.getResourceHeader(), loader.getDataSize());      
   }else{
     error(PROGRAM_ERROR, "Invalid SAVE command");
