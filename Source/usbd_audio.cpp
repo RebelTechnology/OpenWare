@@ -35,6 +35,7 @@ CircularBuffer<audio_t> tx_buffer;
 #define TX_LEVEL_DEADBAND  8  // frames either side of the target
 static size_t tx_level;
 static uint8_t tx_adjust_wait;
+static size_t tx_packet_bytes = AUDIO_TX_PACKET_SIZE; // length of the last packet, for resends
 
 #define AUDIO_SAMPLE_FREQ(frq)           (uint8_t)(frq), (uint8_t)((frq >> 8)), (uint8_t)((frq >> 16))
 #define AUDIO_FREQ_FROM_DATA(bytes)      ((((uint32_t)((bytes)[2]))<<16)|(((uint32_t)((bytes)[1]))<<8)|(((uint32_t)((bytes)[0]))))
@@ -921,7 +922,8 @@ static uint8_t USBD_AUDIO_SetInterfaceAlternate(USBD_HandleTypeDef *pdev,
 
 	/* send first empty audio data packet */
 	memset(haudio->audio_tx_transmit, 0, AUDIO_TX_MAX_PACKET_SIZE);
-	usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+	tx_packet_bytes = AUDIO_TX_PACKET_SIZE;
+	usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
       }
       haudio->tx_alt_setting = new_alt;
     }
@@ -1126,7 +1128,8 @@ static uint8_t  USBD_AUDIO_DataIn (USBD_HandleTypeDef *pdev,
       len = available;
     }
     tx_buffer.read((audio_t*)haudio->audio_tx_transmit, len);
-    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, len*sizeof(audio_t));
+    tx_packet_bytes = len*sizeof(audio_t);
+    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
     break;
   }
 #endif
@@ -1450,7 +1453,8 @@ static uint8_t  USBD_AUDIO_IsoINIncomplete (USBD_HandleTypeDef *pdev, uint8_t ep
 #ifdef USE_USBD_AUDIO_TX
     if(epnum == (AUDIO_TX_EP & 0x0FU) && pdev->ep_in[epnum].is_used){
       haudio->tx_soffn = current_sof;
-      usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+      // resend the same packet, with the same length
+      usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
     }
 #endif
     return USBD_OK;
@@ -1475,8 +1479,8 @@ static uint8_t  USBD_AUDIO_IsoINIncomplete (USBD_HandleTypeDef *pdev, uint8_t ep
     // debugMessage("isoctx", current_sof);
     // host has not collected data
     // let's not increment readhead
-    // todo: write same amount of data as last time
-    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, AUDIO_TX_PACKET_SIZE);
+    // resend the same packet, with the same length
+    usbd_audio_write((uint8_t*)haudio->audio_tx_transmit, tx_packet_bytes);
   }
 #endif
   return USBD_OK;
