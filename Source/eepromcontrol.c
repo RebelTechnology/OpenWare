@@ -168,6 +168,7 @@ int eeprom_erase(uint32_t address, uint32_t size){
   // would silently stay unerased. Waiting once clears any stale flags.
   eeprom_wait();
   while(remain > 0){
+    device_watchdog_tickle(); // erasing a 128k sector can take seconds
     size_t len = eeprom_erase_address(address);
     remain -= len;
     address += len;
