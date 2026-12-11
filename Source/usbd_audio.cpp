@@ -29,6 +29,7 @@
 // TODO: not static/global; move the buffers out of this compilation unit
 CircularBuffer<audio_t> rx_buffer;
 CircularBuffer<audio_t> tx_buffer;
+#ifdef USE_USBD_AUDIO_TX
 // TX rate control: average fill level and packets until the next adjustment
 #define TX_LEVEL_SHIFT     4  // average over about 16 packets
 #define TX_ADJUST_PACKETS  16 // at most one adjustment every 16 ms (1300 ppm)
@@ -36,6 +37,7 @@ CircularBuffer<audio_t> tx_buffer;
 static size_t tx_level;
 static uint8_t tx_adjust_wait;
 static size_t tx_packet_bytes = AUDIO_TX_PACKET_SIZE; // length of the last packet, for resends
+#endif
 
 #define AUDIO_SAMPLE_FREQ(frq)           (uint8_t)(frq), (uint8_t)((frq >> 8)), (uint8_t)((frq >> 16))
 #define AUDIO_FREQ_FROM_DATA(bytes)      ((((uint32_t)((bytes)[2]))<<16)|(((uint32_t)((bytes)[1]))<<8)|(((uint32_t)((bytes)[0]))))
