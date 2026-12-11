@@ -7,13 +7,13 @@ private:
 public:
   BitState32() : state(0) {}
   inline bool get(uint8_t ch){
-    return state & (1<<ch);
+    return state & (1u<<ch);
   }
   inline void clear(uint8_t ch){
-    state &= ~(1<<ch); // clear engaged flag
+    state &= ~(1u<<ch); // clear engaged flag
   }
   inline void set(uint8_t ch){
-    state |= (1<<ch); // set engaged flag
+    state |= (1u<<ch); // set engaged flag
   }
   inline void set(uint8_t ch, bool value){
     state &= ~((!value)<<ch); // clear engaged flag
@@ -55,13 +55,13 @@ public:
   inline bool isEngaged(uint8_t key){
     if(key < 64){
       if(key < 32)
-	return (state[3] & (1<<key));
+	return (state[3] & (1u<<key));
       else
-	return (state[2] & (1<<(key-32)));
+	return (state[2] & (1u<<(key-32)));
     }else if(key < 96){
-      return (state[1] & (1<<(key-64)));
+      return (state[1] & (1u<<(key-64)));
     }else
-      return (state[0] & (1<<(key-96)));
+      return (state[0] & (1u<<(key-96)));
   }
   /* index of the highest engaged key, -1 if none */
   inline int getFirstEngagedKeyIndex(){
@@ -81,26 +81,26 @@ public:
   inline void setEngaged(uint8_t key){
     if(key < 64){
       if(key < 32)
-	(state[3] |= (1<<key));
+	(state[3] |= (1u<<key));
       else
-	(state[2] |= (1<<(key-32)));
+	(state[2] |= (1u<<(key-32)));
     }else if(key < 96){
-      (state[1] |= (1<<(key-64)));
+      (state[1] |= (1u<<(key-64)));
     }else
-      (state[0] |= (1<<(key-96)));
+      (state[0] |= (1u<<(key-96)));
     // key < 64 ? state[0] |= (1<<key) 
     //   : state[1] |= (1<<(key-64));
   }
   inline void clearEngaged(uint8_t key){
     if(key < 64){
       if(key < 32)
-	(state[3] &= ~(1<<key));
+	(state[3] &= ~(1u<<key));
       else 
-	(state[2] &= ~(1<<(key-32)));
+	(state[2] &= ~(1u<<(key-32)));
     }else if(key < 96){
-      (state[1] &= ~(1<<(key-64)));
+      (state[1] &= ~(1u<<(key-64)));
     }else
-      (state[0] &= ~(1<<(key-96)));
+      (state[0] &= ~(1u<<(key-96)));
     // key < 64 ? state[0] &= ~(1<<key) 
     //   : state[1] &= ~(1<<(key-64));
   }

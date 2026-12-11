@@ -281,7 +281,7 @@ void MidiHandler::handleSettingsStoreCommand(uint8_t* data, uint16_t size){
 
 void MidiHandler::handleFirmwareUploadCommand(uint8_t* data, uint16_t size){
   int32_t ret = loader.handleFirmwareUpload(data, size);
-  if(ret == 0){
+  if(ret == 0 && loader.getDataSize() > 0){
     owl.setOperationMode(LOAD_MODE);
     setProgress((uint64_t)loader.getLoadedSize()*4095/loader.getDataSize(), "Loading");
   }
@@ -329,8 +329,9 @@ void MidiHandler::handleFirmwareFlashCommand(uint8_t* data, uint16_t size){
         error(PROGRAM_ERROR, "Invalid hardware ID");
       }
       else {
+        // The flash task restarts the program when it is done. Starting it
+        // now would let the patch reuse the memory the image is copied from.
         program.saveToFlash(0xfe, loader.getData(), loader.getDataSize());
-        program.resetProgram(true);
       }
     }else{
       error(PROGRAM_ERROR, "Invalid FLASH checksum");
@@ -369,7 +370,7 @@ void MidiHandler::handleFirmwareStoreCommand(uint8_t* data, uint16_t size){
 void MidiHandler::handleFirmwareSaveCommand(uint8_t* data, uint16_t size){
   if(loader.isReady() && size > 1){
     const char* name = (const char*)data;
-    if(loader.setResourceName(name))
+    if(loader.setResourceName(name, size))
       program.saveToFlash(0, loader.getResourceHeader(), loader.getDataSize());      
   }else{
     error(PROGRAM_ERROR, "Invalid SAVE command");

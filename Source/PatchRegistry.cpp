@@ -23,7 +23,7 @@ void PatchRegistry::init() {
     Resource* resource = storage.getResource(i);
     if(resource->isValid()){
       uint8_t id = resource->getSlot();
-      if(resource->isPatch() && id <= MAX_NUMBER_OF_PATCHES){
+      if(resource->isPatch() && id >= 1 && id <= MAX_NUMBER_OF_PATCHES){
         patches[id-1] = resource;
         patchCount = max(patchCount, id);
       }else if(!resource->isSystemResource() && resourceCount < MAX_NUMBER_OF_RESOURCES){
