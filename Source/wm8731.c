@@ -22,6 +22,10 @@ void codec_write(uint8_t reg, uint16_t value){
 
 void codec_reset(){
   codec_write(RESET_CONTROL_REGISTER, 0); // reset
+  // The reset returns the codec to its defaults: clock follower and powered
+  // down, so it drives no LRCK and Codec::start() would wait for it forever.
+  // Configure it again as clock leader.
+  codec_init();
 }
 
 size_t codec_ndtr(){

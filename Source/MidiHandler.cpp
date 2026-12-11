@@ -329,8 +329,9 @@ void MidiHandler::handleFirmwareFlashCommand(uint8_t* data, uint16_t size){
         error(PROGRAM_ERROR, "Invalid hardware ID");
       }
       else {
+        // The flash task restarts the program when it is done. Starting it
+        // now would let the patch reuse the memory the image is copied from.
         program.saveToFlash(0xfe, loader.getData(), loader.getDataSize());
-        program.resetProgram(true);
       }
     }else{
       error(PROGRAM_ERROR, "Invalid FLASH checksum");

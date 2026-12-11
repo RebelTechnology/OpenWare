@@ -163,6 +163,10 @@ int eeprom_erase_address(uint32_t address){
 
 int eeprom_erase(uint32_t address, uint32_t size){
   int32_t remain = size;
+  // A stale error flag (e.g. PGSERR from a stray write to flash) makes the HAL
+  // refuse the next erase and only then clears the flag, so the first sector
+  // would silently stay unerased. Waiting once clears any stale flags.
+  eeprom_wait();
   while(remain > 0){
     size_t len = eeprom_erase_address(address);
     remain -= len;
