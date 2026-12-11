@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest
+TESTS = BitStateTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
@@ -39,6 +39,10 @@ $(BUILD)/MidiStreamReaderTest: MidiStreamReaderTest.cpp ../Source/MidiStreamRead
 # stubs/hardware.h stands in for a board's hardware.h.
 $(BUILD)/SystemMidiReaderTest: SystemMidiReaderTest.cpp ../Source/MidiReader.cpp $(wildcard stubs/*.h) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs $(filter %.cpp,$^) -o $@
+
+# stubs-nor/hardware.h stands in for a board with SPI NOR flash storage.
+$(BUILD)/StorageTest: StorageTest.cpp ../Source/Storage.cpp $(BUILD)/crc32.o $(wildcard stubs-nor/*.h) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs-nor $(filter %.cpp %.o,$^) -o $@
 
 clean:
 	rm -rf $(BUILD)
