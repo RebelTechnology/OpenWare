@@ -22,20 +22,21 @@ static NorHeader nor_index[MAX_SPI_FLASH_HEADERS];
 
 Storage storage;
 
-void* findFirstFreeBlock(void* begin, void* end, uint32_t align){
-  // search backwards for last block that is not written
+#ifdef USE_FLASH
+/*
+ * First align-sized block from which memory-mapped flash is blank up to end,
+ * or NULL if there is no room for a header there.
+ */
+static void* findBlankTail(void* begin, void* end, size_t align){
   uint32_t* p = (uint32_t*)end;
-  p -= 2*align/sizeof(uint32_t); // start at two alignment units from end
-  while(p > begin && *p == RESOURCE_FREE_MAGIC){
-    setProgress(((uint32_t)end-(uint32_t)p)*4095LL/((uint32_t)end-(uint32_t)begin), "Index");
+  while(p > (uint32_t*)begin && p[-1] == RESOURCE_FREE_MAGIC)
     p--;
-  }
-  p += align/sizeof(uint32_t);
-  p = (uint32_t*)((uint32_t)p & ~(align-1));
-  if(*p == RESOURCE_FREE_MAGIC)
-    return p;
-  return NULL;
+  uint32_t a = ((uint32_t)p + align-1) & ~(align-1);
+  if(a + sizeof(ResourceHeader) > (uint32_t)end)
+    return NULL;
+  return (void*)a;
 }
+#endif
 
 #ifdef USE_NOR_FLASH
 uint32_t findFirstFreePage(uint32_t start, uint32_t end, size_t align){
@@ -70,26 +71,54 @@ void Storage::init(){
   index();
 }
 
+/*
+ * Index layout: the valid internal flash resources followed by one entry for
+ * the free space after them, then the same for NOR flash. Each part ends with
+ * its free entry, so it holds at most its share of entries minus one valid
+ * resources. A resource that doesn't fit stays in flash but isn't indexed.
+ */
 void Storage::index(){
   memset(resources, 0, sizeof(resources));
   size_t i = 0;
   size_t progress = 0;
+  bool corrupt = false;
+  (void)corrupt;
 #ifdef USE_FLASH
-  resources[i].setHeader((ResourceHeader*)(INTERNAL_STORAGE_BEGIN));
-  while(i<MAX_RESOURCE_HEADERS && resources[i].isUsed()){
-    ResourceHeader* next = resources[i].getNextHeader();
-    if(resources[i].isValid())
-      i++;
-    resources[i].setHeader(next);
-    setProgress(progress += 4095/MAX_RESOURCE_HEADERS, "Indexing");
-  }
-  if(resources[i].isFree()){
+  {
+    const size_t last = MAX_RESOURCE_HEADERS - MAX_SPI_FLASH_HEADERS - 1;
+    void* end = (void*)INTERNAL_STORAGE_END;
+    resources[i].setHeader((ResourceHeader*)(INTERNAL_STORAGE_BEGIN));
+    while(i < last){
+      Resource* resource = &resources[i];
+      ResourceHeader* header = resource->getHeader();
+      if(resource->isUsed()){
+	// isUsed() checks the size, so each step moves forward and stays in storage
+	ResourceHeader* next = resource->getNextHeader();
+	if(resource->isValid())
+	  i++;
+	resources[i].setHeader(next);
+	setProgress(progress += 4095/MAX_RESOURCE_HEADERS, "Indexing");
+      }else if(resource->isFree() && findBlankTail(header, end, 32) == header){
+	break; // free space up to the end
+      }else{
+	// corrupt header, or a blank gap before more data: skip a block and
+	// look for the next header, so resources after it are still found
+	if(!corrupt)
+	  error(FLASH_ERROR, "Invalid resource");
+	corrupt = true;
+	ResourceHeader* next = (ResourceHeader*)((uint8_t*)header + 32);
+	resource->setHeader((uint8_t*)next + sizeof(ResourceHeader) <= (uint8_t*)end ? next : NULL);
+	if(!resource->getHeader())
+	  break;
+      }
+    }
+    ResourceHeader* header = resources[i].getHeader();
+    if(header && !(resources[i].isFree() && findBlankTail(header, end, 32) == header)){
+      // index full: point the free entry to the blank space after all data, or NULL
+      error(FLASH_ERROR, "Too many resources");
+      resources[i].setHeader((ResourceHeader*)findBlankTail(header, end, 32));
+    }
     i++;
-  }else{
-    error(FLASH_ERROR, "Invalid resource");
-    // set resource to point to first free block, or NULL
-    void* p = findFirstFreeBlock(resources[i].getHeader(), (void*)INTERNAL_STORAGE_END, 32);
-    resources[i++].setHeader((ResourceHeader*)p);
   }
 #endif
 #ifdef USE_NOR_FLASH
@@ -99,18 +128,27 @@ void Storage::index(){
   header->address = address;
   resources[i].setHeader(header);
   flash_read(address, (uint8_t*)header, sizeof(ResourceHeader));
-  while(i<MAX_RESOURCE_HEADERS && resources[i].isUsed() &&
-	address < EXTERNAL_STORAGE_SIZE &&
-	header < &nor_index[MAX_SPI_FLASH_HEADERS]){
-    address += resources[i].getTotalSize();
-    if(resources[i].isValid())
-      resources[++i].setHeader(++header);
+  while(header < &nor_index[MAX_SPI_FLASH_HEADERS-1] && !resources[i].isFree()){
+    if(resources[i].isUsed()){
+      // isUsed() checks the size, so each step moves forward and stays in storage
+      address += resources[i].getTotalSize();
+      if(resources[i].isValid())
+	resources[++i].setHeader(++header);
+    }else{
+      // corrupt header: skip a page and look for the next header
+      if(!corrupt)
+	error(FLASH_ERROR, "Invalid resource");
+      corrupt = true;
+      address += 256;
+      if(address + sizeof(ResourceHeader) > EXTERNAL_STORAGE_SIZE)
+	break;
+    }
     header->address = address;
     flash_read(address, (uint8_t*)header, sizeof(ResourceHeader));
     setProgress(progress += 4095/MAX_RESOURCE_HEADERS, "Indexing");
   }
   if(!resources[i].isFree()){
-    error(FLASH_ERROR, "Invalid resource");
+    error(FLASH_ERROR, resources[i].isUsed() ? "Too many resources" : "Invalid resource");
     // set resource to point to first free block, or NULL
     address = findFirstFreePage(resources[i].getAddress(), EXTERNAL_STORAGE_SIZE, 256);
     if(address < EXTERNAL_STORAGE_SIZE){
@@ -121,9 +159,10 @@ void Storage::index(){
       resources[i].setHeader(NULL);
     }
   }
+  i++;
 #endif
   setProgress(4095, "Indexing");
-  resource_count = i+1;
+  resource_count = i; // including the free entries
 }
 
 uint32_t Storage::getChecksum(ResourceHeader* header){
@@ -193,7 +232,7 @@ bool Storage::eraseResource(ResourceHeader* header){
   return eraseResource(&resource);
 }
 
-// mark as deleted
+// mark as deleted; true on success
 bool Storage::eraseResource(Resource* resource){
   bool status = false;  
   if(resource->isMemoryMapped()){
@@ -204,9 +243,9 @@ bool Storage::eraseResource(Resource* resource){
 #ifdef STM32H743xx
     ResourceHeader copy = *header;
     copy.magic = RESOURCE_ERASED_MAGIC;
-    status = eeprom_write_block((uint32_t)header, &copy, sizeof(ResourceHeader));
+    status = eeprom_write_block((uint32_t)header, &copy, sizeof(ResourceHeader)) == 0;
 #else
-    status = eeprom_write_word((uint32_t)header, RESOURCE_ERASED_MAGIC);
+    status = eeprom_write_word((uint32_t)header, RESOURCE_ERASED_MAGIC) == 0;
 #endif
     eeprom_lock();
 #endif
@@ -214,7 +253,7 @@ bool Storage::eraseResource(Resource* resource){
 #ifdef USE_NOR_FLASH
     uint32_t address = resource->getAddress();
     resource->getHeader()->magic = RESOURCE_ERASED_MAGIC;
-    flash_write(address, (uint8_t*)resource->getHeader(), 4); // write new magic
+    status = flash_write(address, (uint8_t*)resource->getHeader(), 4) == 0; // write new magic
 #endif
   }
   return status;
@@ -285,17 +324,28 @@ void Storage::erase(uint32_t flags){
   index();
 }
 
-void Storage::defrag(void* buffer, size_t size, uint32_t flags){
+/*
+ * Rewrite the valid resources with the given flags without the erased ones in
+ * between, staging them in buffer. Returns false, without changing storage, if
+ * buffer can't hold them all.
+ */
+bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
   uint8_t* ptr = (uint8_t*)buffer;
-  if(getUsedSize(flags) > size)
-    debugMessage("Not enough RAM to defrag");
-  uint32_t offset = 0;
-  for(uint8_t i=0; i<resource_count; ++i){
-    if(resources[i].isValid() && resources[i].flagsContain(flags)){
-      if(offset+resources[i].getTotalSize() < size){
-	readResource(resources[i].getHeader(), ptr+offset,  0, resources[i].getTotalSize());
-	offset += resources[i].getTotalSize();
-      }
+  if(getUsedSize(flags) > size){
+    error(FLASH_ERROR, "Not enough RAM to defrag");
+    return false;
+  }
+  size_t offset = 0;
+  for(size_t i=0; i<resource_count; ++i){
+    Resource* resource = &resources[i];
+    if(resource->isValid() && resource->flagsContain(flags)){
+      // header and data, padded to the storage alignment like erased flash
+      size_t total = resource->getTotalSize();
+      memcpy(ptr+offset, resource->getHeader(), sizeof(ResourceHeader));
+      size_t len = sizeof(ResourceHeader) +
+	readResource(resource->getHeader(), ptr+offset+sizeof(ResourceHeader), 0, resource->getDataSize());
+      memset(ptr+offset+len, 0xff, total-len);
+      offset += total;
     }
   }
   erase(flags);
@@ -311,10 +361,33 @@ void Storage::defrag(void* buffer, size_t size, uint32_t flags){
 #endif
   }
   index();
+  return true;
+}
+
+/*
+ * RAM free to stage a defrag in: the rest of the region holding the resource
+ * being written, which starts with it. Returns 0 if data is not in a region
+ * known to be free while flash is written.
+ */
+static size_t getDefragSpace(uint8_t* data, size_t length){
+  extern char _EXTRAM __attribute__((weak));
+  extern char _EXTRAM_SIZE __attribute__((weak));
+  extern char _PATCHRAM __attribute__((weak));
+  extern char _PATCHRAM_SIZE __attribute__((weak));
+  const struct { uint8_t* begin; size_t size; } regions[] = {
+    { (uint8_t*)&_EXTRAM, (size_t)&_EXTRAM_SIZE },
+    { (uint8_t*)&_PATCHRAM, (size_t)&_PATCHRAM_SIZE },
+  };
+  for(auto& r : regions){
+    if(r.begin && data >= r.begin && data+length <= r.begin+r.size)
+      return r.begin+r.size - (data+length);
+  }
+  return 0;
 }
 
 size_t Storage::writeResourceHeader(void* dest, const char* name, size_t datasize, uint32_t crc, uint32_t flags){
   ResourceHeader header;
+  memset(&header, 0, sizeof(header)); // no stack bytes after the name
   header.magic = RESOURCE_VALID_MAGIC;
   header.size = datasize;
   strlcpy(header.name, name, sizeof(header.name));
@@ -363,22 +436,35 @@ size_t Storage::writeResource(ResourceHeader* header){
       debugMessage("Resource identical");
       return 0;
     }
-    eraseResource(old); // mark as deleted if it exists but is non-identical
   }
-  size_t capacity = getFreeSize(flags);
-  if(length > capacity){ // assuming 'header' is located in extram
-#ifdef USE_EXTERNAL_RAM
-    extern char _EXTRAM_SIZE;
-    defrag(data + length, _EXTRAM_SIZE - length, flags);
-#else
-    // required by devices with no ext mem
-    extern char _PATCHRAM_SIZE;
-    defrag(data + length, _PATCHRAM_SIZE - length, flags);
-#endif
+  // check that it fits, even after a defrag, before erasing the old copy
+  Resource resource(header);
+  size_t needed = getUsedSize(flags) - (old ? old->getTotalSize() : 0) + resource.getTotalSize();
+  if(needed >= getTotalCapacity(flags)){
+    error(FLASH_ERROR, "Not enough storage");
+    return 0;
+  }
+  if(old){
+    eraseResource(old); // mark as deleted if it exists but is non-identical
+    index(); // its entry becomes free
+  }
+  // the resource must end before the end of storage, so a free header follows it
+  if(length >= getFreeSize(flags)){
+    size_t space = getDefragSpace(data, length);
+    if(space == 0 || !defrag(data + length, space, flags) || length >= getFreeSize(flags)){
+      error(FLASH_ERROR, "Not enough storage");
+      index();
+      return 0;
+    }
   }
   Resource* dest = getFreeResource(flags);
   if(!dest){
     error(FLASH_ERROR, "No free resources");
+    return 0;
+  }
+  if(isLastEntry(dest)){
+    // no index entry would be left for the free space after it
+    error(FLASH_ERROR, "Too many resources");
     return 0;
   }
   int status = -1;
@@ -393,6 +479,8 @@ size_t Storage::writeResource(ResourceHeader* header){
 #ifdef USE_NOR_FLASH
     uint32_t address = dest->getAddress();
     status = flash_write(address, data, length);
+    // the index entry still holds the free header read before the write
+    flash_read(address, (uint8_t*)dest->getHeader(), sizeof(ResourceHeader));
 #endif
   }
   if(status){
@@ -406,6 +494,19 @@ size_t Storage::writeResource(ResourceHeader* header){
   return length;
 }
 
+bool Storage::isLastEntry(Resource* resource){
+  size_t pos = resource - resources;
+#ifdef USE_FLASH
+  if(pos == MAX_RESOURCE_HEADERS - MAX_SPI_FLASH_HEADERS - 1)
+    return true;
+#endif
+#ifdef USE_NOR_FLASH
+  if(pos == MAX_RESOURCE_HEADERS - 1)
+    return true;
+#endif
+  return false;
+}
+
 bool Storage::verifyData(Resource* resource, void* data, size_t length){
   if(resource->isMemoryMapped()){
     return memcmp(data, resource->getHeader(), length) == 0;
@@ -413,14 +514,15 @@ bool Storage::verifyData(Resource* resource, void* data, size_t length){
   }else{
     uint32_t quad[4]; // read 16 bytes at a time (slow but memory efficient)
     uint32_t address = resource->getAddress();
-    size_t blocks = length/sizeof(quad);
     uint8_t* src = (uint8_t*)data;
-    while(blocks--){
-      flash_read(address, (uint8_t*)quad, sizeof(quad));
-      if(memcmp(src, quad, sizeof(quad)) != 0)
+    while(length){
+      size_t len = std::min(length, sizeof(quad));
+      flash_read(address, (uint8_t*)quad, len);
+      if(memcmp(src, quad, len) != 0)
 	return false;
-      address += sizeof(quad);
-      src += sizeof(quad);
+      address += len;
+      src += len;
+      length -= len;
     }
     return true;
 #endif

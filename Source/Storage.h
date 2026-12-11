@@ -12,11 +12,12 @@ private:
   size_t resource_count = 0;
   Resource* getFreeResource(uint32_t flags);
   bool verifyData(Resource* resource, void* data, size_t length);
+  bool isLastEntry(Resource* resource);
 public:
   Storage(){}
   void init();
   void index();
-  void defrag(void* buffer, size_t size, uint32_t flags);
+  bool defrag(void* buffer, size_t size, uint32_t flags);
   size_t getNumberOfResources(){
     return resource_count;
   }
