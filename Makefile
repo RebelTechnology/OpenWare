@@ -5,7 +5,7 @@ ifndef CONFIG
   CONFIG = Release
 endif
 
-.PHONY: clean
+.PHONY: clean cppcheck
 
 # To avoid problems on case insensitive filesystems, mark all targets named the same as a directory as phony
 .PHONY: alchemist wizard magus lich owlpedal quadfm player prism effectsbox noctua biosignals witch midiboot1 midiboot2 midiboot3 tesseract genius acdc xdk
@@ -92,6 +92,12 @@ clean: ## remove generated files
 	@$(MAKE) -C MidiBoot1 clean
 	@$(MAKE) -C MidiBoot2 clean
 	@$(MAKE) -C MidiBoot3 clean
+
+# the projects built by make all
+CPPCHECK_PROJECTS = Alchemist Wizard Magus Lich Witch OwlPedal Genius BioSignals ACDC XibecaDevKit MidiBoot1 MidiBoot2 MidiBoot3
+
+cppcheck: ## static analysis of the make all projects with cppcheck (optional)
+	@for p in $(CPPCHECK_PROJECTS); do echo "cppcheck $$p"; $(MAKE) -s --no-print-directory -C $$p cppcheck || exit 1; done
 
 docs: ## generate HTML documentation
 	@doxygen Doxyfile
