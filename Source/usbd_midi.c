@@ -6,6 +6,7 @@
 
 static uint8_t  USBD_Midi_Init (USBD_HandleTypeDef *pdev, 
                                uint8_t cfgidx);
+static volatile int midi_tx_lock = 0; /* set while a transfer is in flight */
 static uint8_t  USBD_Midi_DeInit (USBD_HandleTypeDef *pdev, 
                                  uint8_t cfgidx);
 static uint8_t  USBD_Midi_Setup (USBD_HandleTypeDef *pdev, 
@@ -257,6 +258,7 @@ static uint8_t  USBD_Midi_Init (USBD_HandleTypeDef *pdev,
                      hmidi->rxBuffer,
                      MIDI_DATA_OUT_PACKET_SIZE);
 
+  midi_tx_lock = 0; /* a transfer cut short by a bus reset never completes */
   return USBD_OK;
   }
 }
@@ -385,7 +387,6 @@ uint8_t  *USBD_Midi_DeviceQualifierDescriptor (uint16_t *length)
   return USBD_Midi_DeviceQualifierDesc;
 }
 
-static volatile int midi_tx_lock = 0;
 
 #ifdef USE_USBD_HS
 void usbd_midi_tx(uint8_t* buf, uint32_t len) {

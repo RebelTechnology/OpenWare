@@ -164,6 +164,10 @@ public:
     size_t offset = msgsize*(index-1);
     uint8_t data[msgsize];
     uint8_t msg[msgsize*8/7+6];
+    if(midi_tx.getSysExCapacity() < sizeof(msg)){
+      midi_tx.transmit(); // wait for the output to drain, or it drops messages
+      return;
+    }
     msg[0] = SYSEX_FIRMWARE_UPLOAD;
     uint32_t word = __REV(index);
     data_to_sysex((uint8_t*)&word, msg+1, 4);

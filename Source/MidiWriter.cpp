@@ -90,18 +90,29 @@ public:
 class UsbdMidiTransmitter : public MidiTransmitter {
 private:
   SerialBuffer<MIDI_OUTPUT_BUFFER_SIZE> buffer;
+  size_t sending = 0; // bytes handed to the USB core, still in the buffer
 public:
+  size_t getWriteCapacity(){
+    // one byte short of full: a full buffer would look empty
+    return buffer.getWriteCapacity() - 1;
+  }
   void write(MidiMessage msg){
-    if(buffer.getContiguousWriteCapacity() <= 4)
+    if(getWriteCapacity() < 4)
       transmit();
-    buffer.push(msg.data, 4);
+    if(getWriteCapacity() >= 4)
+      buffer.push(msg.data, 4);
+    // else drop the message rather than overwrite unsent data
   }
   void transmit(){
-    size_t len = buffer.getContiguousReadCapacity();
-    if(len >= 4 && usbd_midi_ready()){
+    if(!usbd_midi_ready())
+      return;
+    // the previous transfer is complete: release its bytes
+    buffer.incrementReadHead(sending);
+    sending = 0;
+    size_t len = buffer.getContiguousReadCapacity() & ~3;
+    if(len){
+      sending = len;
       usbd_midi_tx(buffer.getReadHead(), len);
-      buffer.incrementReadHead(len);
-      // len = buffer.getContiguousReadCapacity();
     }
   }
 };
@@ -151,15 +162,22 @@ BleMidiTransmitter ble_midi;
 class UartMidiTransmitter : public MidiTransmitter {
 private:
   SerialBuffer<MIDI_OUTPUT_BUFFER_SIZE> buffer;
+  size_t sending = 0; // bytes handed to the UART DMA, still in the buffer
 public:
   void write(MidiMessage msg){
-    buffer.push(msg.data+1, 3); // skip USB byte
+    if(buffer.getWriteCapacity() > 3) // one byte short of full
+      buffer.push(msg.data+1, 3); // skip USB byte
+    // else drop the message: UART MIDI is much slower than USB
   }
   void transmit(){
+    if(!uart_ready())
+      return;
+    buffer.incrementReadHead(sending);
+    sending = 0;
     size_t len = buffer.getContiguousReadCapacity();
-    if(len && uart_ready()){
+    if(len){
+      sending = len;
       uart_tx(buffer.getReadHead(), len);
-      buffer.incrementReadHead(len);
     }
   }
 };
@@ -182,6 +200,19 @@ void MidiWriter::send(MidiMessage msg){
 // #ifdef USE_DIGITALBUS
 //   bus_tx_frame(msg.data);
 // #endif /* USE_DIGITALBUS */
+}
+
+size_t MidiWriter::getSysExCapacity(){
+#ifdef USE_USBD_MIDI
+  if(!usbd_midi_connected())
+    return SIZE_MAX; // nothing drains the buffer: don't wait for it
+  // USB-MIDI sends 3 sysex bytes per 4-byte packet; the leading packet
+  // carries F0 and two bytes of header
+  size_t packets = usbd_midi.getWriteCapacity()/4;
+  return packets > 2 ? (packets-2)*3 : 0;
+#else
+  return SIZE_MAX;
+#endif
 }
 
 void MidiWriter::transmit(){
