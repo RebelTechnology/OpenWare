@@ -823,7 +823,12 @@ static uint8_t  USBD_AUDIO_DeInit (USBD_HandleTypeDef *pdev,
 {
   USBD_DbgLog("DeInit 0x%x", cfgidx);
   USBD_AUDIO_HandleTypeDef* haudio = (USBD_AUDIO_HandleTypeDef*)pdev->pClassData;
-  (void)haudio;
+  // The core calls DeInit on every bus reset, also before the class was
+  // initialised. With no class data there is nothing to close, and writing
+  // through NULL hits address 0: flash on F4/F7 (sets FLASH_SR.PGSERR, which
+  // makes the next flash erase fail) and ITCM on H7.
+  if(haudio == NULL)
+    return USBD_OK;
 
 #ifdef USE_USBD_AUDIO_RX
   USBD_AUDIO_CloseEndpoint(pdev, haudio, AUDIO_RX_EP);
