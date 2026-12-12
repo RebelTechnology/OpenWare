@@ -304,6 +304,11 @@ void MidiController::sendProgramStats(){
 #endif /* DEBUG_STACK */
   int mem = program.getHeapMemoryUsed();
   p = stpcpy(p, msg_itoa(mem, 10));
+  uint32_t overruns = program.getAudioOverruns();
+  if(overruns){
+    p = stpcpy(p, (const char*)" Overruns: ");
+    p = stpcpy(p, msg_itoa(overruns, 10));
+  }
   sendSysEx((uint8_t*)buf, p-buf);
 }
 
