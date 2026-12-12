@@ -263,11 +263,6 @@ extern "C" {
   }
 }
 
-void Codec::txrx(){
-  HAL_SAI_DMAStop(&HSAI_RX);
-  HAL_SAI_Transmit_DMA(&HSAI_RX, (uint8_t*)codec_rxbuf, codec_blocksize*AUDIO_CHANNELS*2);
-}
-
 void Codec::stop(){
 #ifdef USE_CS4271
   HAL_SAI_DMAStop(&HSAI_TX);

@@ -41,7 +41,6 @@ class Codec {
   void bypass(bool doBypass);
   void mute(bool doMute);
   void clear();
-  void txrx();
   void set(int32_t value);
   void ramp(uint32_t max);
   void setInputGain(int8_t value);

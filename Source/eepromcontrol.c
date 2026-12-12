@@ -223,6 +223,13 @@ int eeprom_write_lock(uint32_t wrp_sectors){
  */
 uint32_t eeprom_write_protection(uint32_t wrp_sectors){
   FLASH_OBProgramInitTypeDef OptionBytes;
+  OptionBytes.Banks = FLASH_BANK_1;
   HAL_FLASHEx_OBGetConfig(&OptionBytes);
+#ifdef STM32H7xx
+  /* H7 HAL reports protected sectors as set bits */
+  return OptionBytes.WRPSector & wrp_sectors;
+#else
+  /* F4 nWRP bits: a cleared bit means protected */
   return ~OptionBytes.WRPSector & wrp_sectors;
+#endif
 }
