@@ -487,6 +487,7 @@ void programFlashTask(void* p){
       program.loadProgram(index);
     }
   }
+  program.setFlashWritePending(false); // done reading the source
   program.resetProgram(false);
   owl.setOperationMode(RUN_MODE); // in case no program available
   utilityTask = NULL;
@@ -645,10 +646,13 @@ void runManagerTask(void* p){
       }
     }
     if(ulNotifiedValue & PROGRAM_FLASH_NOTIFICATION){ // program flash
-      if(utilityTask != NULL)
+      if(utilityTask != NULL){
         error(PROGRAM_ERROR, "Utility task already running");
-      else
-	xTaskCreate(programFlashTask, "Flash Write", UTILITY_TASK_STACK_SIZE, NULL, FLASH_TASK_PRIORITY, &utilityTask);
+	program.setFlashWritePending(false);
+      }else if(xTaskCreate(programFlashTask, "Flash Write", UTILITY_TASK_STACK_SIZE, NULL, FLASH_TASK_PRIORITY, &utilityTask) != pdPASS){
+        error(PROGRAM_ERROR, "Failed to start flash task");
+	program.setFlashWritePending(false);
+      }
     }else if(ulNotifiedValue & ERASE_FLASH_NOTIFICATION){ // erase flash
       if(utilityTask != NULL)
         error(PROGRAM_ERROR, "Utility task already running");
@@ -827,8 +831,10 @@ extern "C" {
        configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2.  This hook
        function is called from PendSV ISR if a stack overflow is detected. */
     // vTaskDelete(pxTask); // seems to just get stuck
-    if(pxTask == utilityTask)
+    if(pxTask == utilityTask){
       utilityTask = NULL;
+      program.setFlashWritePending(false);
+    }
     if(pxTask == audioTask)
       audioTask = NULL;
     error(PROGRAM_ERROR, "stack overflow");
@@ -848,6 +854,7 @@ void ProgramManager::eraseFromFlash(uint8_t sector){
 }
 
 void ProgramManager::saveToFlash(uint8_t sector, void* address, uint32_t length){
+  flashWritePending = true;
   flashSectorToWrite = sector;
   flashAddressToWrite = address;
   flashSizeToWrite = length;

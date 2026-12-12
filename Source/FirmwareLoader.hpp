@@ -125,6 +125,9 @@ public:
     // first package
     if(length < 3+5+5)
       return setError("Invalid SysEx package");
+    // the flash task may still be storing the previous upload from the buffer
+    if(program.isFlashWritePending())
+      return setError("Busy storing previous upload");
 #ifndef USE_BOOTLOADER_MODE
     owl.setOperationMode(LOAD_MODE);
 #endif

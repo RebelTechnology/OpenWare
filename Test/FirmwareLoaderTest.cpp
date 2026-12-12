@@ -181,6 +181,21 @@ static void cancelledUpload(){
   CHECK(loader.isLoading()); // a complete upload still holds the buffer
 }
 
+// #147: a new upload doesn't take the buffer while the flash task stores from it
+static void busyStoring(){
+  Bytes data = makeData(20);
+  CHECK(upload(data, 203, crc32(data.data(), data.size(), 0)) > 0);
+  Bytes stored(patchram.begin(), patchram.begin() + sizeof(ResourceHeader) + data.size());
+  loader.clear(); // as STORE does after saveToFlash
+  program.flashWritePending = true;
+  CHECK(send(0, encodeInt(100)) < 0);
+  CHECK(lastError == "Busy storing previous upload");
+  CHECK(!loader.isLoading());
+  CHECK(std::equal(stored.begin(), stored.end(), patchram.begin())); // buffer untouched
+  program.flashWritePending = false;
+  CHECK(send(0, encodeInt(100)) == 0);
+}
+
 int main(){
   validUpload();
   badChecksum();
@@ -192,6 +207,7 @@ int main(){
   saveName();
   outOfSequence();
   cancelledUpload();
+  busyStoring();
   printf("FirmwareLoaderTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }

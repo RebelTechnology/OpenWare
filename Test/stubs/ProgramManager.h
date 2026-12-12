@@ -8,7 +8,12 @@ struct ProgramVector;
 #include "ResourceHeader.h"
 #define RESOURCE_USER_PATCH 0x0200
 #define RESOURCE_IN_MEMORY  0x1000
-struct ProgramManagerStub { int exits = 0; void exitProgram(bool){ exits++; } };
+struct ProgramManagerStub {
+  int exits = 0;
+  bool flashWritePending = false;
+  void exitProgram(bool){ exits++; }
+  bool isFlashWritePending(){ return flashWritePending; }
+};
 extern ProgramManagerStub program;
 struct StorageStub {
   char name[17] = {};
