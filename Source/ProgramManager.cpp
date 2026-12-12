@@ -11,6 +11,7 @@
 #include "BootloaderStorage.h"
 #include "VersionToken.h"
 #include "message.h"
+#include "PatchMemory.h"
 #ifdef USE_CODEC
 #include "Codec.h"
 #endif
@@ -393,9 +394,9 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
 #ifdef PROGRAM_VECTOR_V13
   extern uint8_t _PATCHRAM, _PATCHRAM_END;
   uint8_t* end = (uint8_t*)def->getStackBase(); // program end
-  uint32_t remain = &_PATCHRAM_END - end; // space left (don't use patch declared stack size)
-  if(end < &_PATCHRAM || end+remain > &_PATCHRAM_END) // sanity check
-    remain = 0; // prevent errors if program stack is not linked to PATCHRAM
+  // space left (don't use patch declared stack size), or 0 if the program
+  // stack is not linked to PATCHRAM
+  uint32_t remain = getRemainingMemory(end, &_PATCHRAM, &_PATCHRAM_END);
 #ifdef USE_PLUS_RAM
   extern uint8_t _PLUSRAM, _PLUSRAM_END, _PLUSRAM_SIZE, _PATCHRAM_SIZE;
   uint8_t* plusend = (uint8_t*)&_PLUSRAM;
@@ -404,7 +405,7 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
     end = (uint8_t*)&_PATCHRAM;
     remain = (uint32_t)&_PATCHRAM_SIZE; // use all of PATCHRAM for heap
     plusend = (uint8_t*)def->getStackBase();
-    plusremain = &_PLUSRAM_END - plusend;
+    plusremain = getRemainingMemory(plusend, &_PLUSRAM, &_PLUSRAM_END);
   }
 #endif
   static MemorySegment heapSegments[5] = {};

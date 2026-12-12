@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest ParameterControllerTest ScreenBufferTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest MidiWriterTest
+TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest MidiWriterTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
