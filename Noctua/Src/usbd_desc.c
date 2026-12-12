@@ -74,6 +74,9 @@
 #define USB_SIZ_BOS_DESC            0x0C
 
 /* USER CODE BEGIN PRIVATE_DEFINES */
+/* USB device name with the platform prefix (OWL_PLATFORM_NAME, from Hardware/owl2.mk) */
+#undef USBD_PRODUCT_STRING_FS
+#define USBD_PRODUCT_STRING_FS     OWL_PLATFORM_NAME "-NOCTUA"
 
 /* USER CODE END PRIVATE_DEFINES */
 

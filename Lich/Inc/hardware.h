@@ -4,7 +4,7 @@
 #define OWL_LICH
 #define HARDWARE_ID                  LICH_HARDWARE
 #define HARDWARE_VERSION             "Lich"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-LICH"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-LICH"
 
 #define USE_SPI_FLASH
 

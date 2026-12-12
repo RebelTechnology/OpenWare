@@ -6,17 +6,17 @@
 #define BUS_HUART huart4
 #define HARDWARE_ID                  OWL_RACK_HARDWARE
 #define HARDWARE_VERSION             "OWL Rack"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-RACK"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-RACK"
 #elif defined OWL_MODULAR
 #define HARDWARE_ID                  OWL_MODULAR_HARDWARE
 #define HARDWARE_VERSION             "OWL Modular"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-MODULAR"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-MODULAR"
 #define AUDIO_INPUT_GAIN             92
 #define AUDIO_OUTPUT_GAIN            121
 #elif defined OWL_PEDAL
 #define HARDWARE_ID                  OWL_PEDAL_HARDWARE
 #define HARDWARE_VERSION             "OWL Pedal"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-PEDAL"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-PEDAL"
 #define AUDIO_INPUT_GAIN             108
 #define AUDIO_OUTPUT_GAIN            115
 #define OWL_PEDAL_LEGACY
