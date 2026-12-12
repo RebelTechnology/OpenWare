@@ -225,17 +225,20 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
   pv->audio_blocksize = size;
 
   if(audioTask != NULL){
+    BaseType_t yield = pdFALSE;
     // the patch is still on the previous block: this one is missed
     if(audioBusy){
       audioOverruns++;
       if(++audioBusyBlocks == AUDIO_STALL_MS*(AUDIO_SAMPLINGRATE/1000)/size){
-	program.exitProgram(true);
 	error(PROGRAM_ERROR, "Patch overrun");
+	program.exitProgram(true);
+	// switch to the manager even if it was already ready to run: the
+	// scheduler is cooperative, and the patch won't yield
+	yield = pdTRUE;
       }
     }else{
       audioBusyBlocks = 0;
     }
-    BaseType_t yield = pdFALSE;
     // wake up audio task
     vTaskNotifyGiveFromISR(audioTask, &yield);
     portYIELD_FROM_ISR(yield);
@@ -244,12 +247,17 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 
 /* called by the program when an error or anomaly has occured */
 void onProgramStatus(ProgramVectorAudioStatus status){
-  program.exitProgram(false);
-  char msg[] = "Err xx";
+  // static: error() keeps the pointer, and this task's stack goes with it
+  static char msg[] = "Err xx";
   msg[4] = '0'+(status/10);
   msg[5] = '0'+(status%10);
   error(PROGRAM_ERROR, msg);
-  for(;;);
+  program.exitProgram(false);
+  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
+  // only gets to stop this task once it blocks. Spinning here starved every
+  // task until the watchdog reset the board into the bootloader.
+  for(;;)
+    vTaskDelay(portMAX_DELAY);
 }
 
 __weak int16_t getParameterValue(uint8_t pid){
