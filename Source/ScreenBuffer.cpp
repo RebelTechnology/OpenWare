@@ -2,10 +2,10 @@
 #include <string.h>
 #include <stddef.h>
 #include "font.c"
-
-// font.c holds 5 bytes per glyph, for characters 0 to 254
-#define FONT_GLYPHS (sizeof(font)/5)
 #include "message.h"
+
+// font.c holds one 5-byte glyph per character, from 0
+#define FONT_GLYPHS (sizeof(font)/5)
 
 #define swap(a, b) { int16_t t = a; a = b; b = t; }
 #ifndef min

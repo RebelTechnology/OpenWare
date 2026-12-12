@@ -33,11 +33,12 @@ $(BUILD)/include/FirmwareLoader.hpp: ../Source/FirmwareLoader.hpp
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-# ParameterController.hpp: the stand-ins in stubs/ for errorhandlers.h and device.h.
+# ParameterController.hpp with Source/'s device.h and errorhandlers.h; stubs/ gives hardware.h.
 $(BUILD)/ParameterControllerTest: ParameterControllerTest.cpp ../Source/ParameterController.hpp $(wildcard stubs/*.h) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs $< -o $@
 
-# ScreenBuffer.cpp on a mono SSD1309 screen, as Genius; AddressSanitizer sees reads past the font.
+# ScreenBuffer.cpp on a mono SSD1309 screen, as Genius (stubs/ gives hardware.h);
+# the sanitizers see reads past the font.
 $(BUILD)/ScreenBufferTest: ScreenBufferTest.cpp ../Source/ScreenBuffer.cpp ../Source/ScreenBufferMono.cpp ../Source/font.c $(wildcard stubs/*.h) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) -DSSD1309 -Istubs $(filter %.cpp,$^) -o $@
 
