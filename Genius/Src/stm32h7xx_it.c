@@ -402,6 +402,16 @@ void OTG_FS_IRQHandler(void)
 }
 
 /* USER CODE BEGIN 1 */
-
+/**
+  * @brief This function handles SAI1 global interrupt: FIFO overrun/underrun
+  * and frame sync errors, enabled by HAL_SAI_Transmit/Receive_DMA.
+  */
+void SAI1_IRQHandler(void)
+{
+  extern SAI_HandleTypeDef hsai_BlockA1;
+  extern SAI_HandleTypeDef hsai_BlockB1;
+  HAL_SAI_IRQHandler(&hsai_BlockA1);
+  HAL_SAI_IRQHandler(&hsai_BlockB1);
+}
 /* USER CODE END 1 */
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

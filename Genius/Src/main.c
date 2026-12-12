@@ -208,6 +208,9 @@ int main(void)
   hsai_BlockB1.Init.TriState = SAI_OUTPUT_NOTRELEASED;
   if (HAL_SAI_InitProtocol(&hsai_BlockB1, SAI_I2S_STANDARD, SAI_PROTOCOL_DATASIZE_24BIT, 2) != HAL_OK)
     Error_Handler();
+  /* SAI1 errors call HAL_SAI_ErrorCallback; same priority as the SAI DMA */
+  HAL_NVIC_SetPriority(SAI1_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(SAI1_IRQn);
 
 #ifdef USE_EXTERNAL_RAM
   SDRAM_Initialization_Sequence(&hsdram1);
