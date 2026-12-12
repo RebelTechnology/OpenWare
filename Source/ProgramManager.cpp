@@ -208,6 +208,17 @@ PatchDefinition* getPatchDefinition(){
   return registry.getPatchDefinition();
 }
 
+// true while the patch processes a block, from its return from programReady
+// until it calls programReady again
+static volatile bool audioBusy = false;
+static volatile uint32_t audioOverruns = 0;
+// consecutive blocks the patch has missed
+static uint32_t audioBusyBlocks = 0;
+// A patch that misses every block never lets the audio task block, so the
+// lower priority tasks, including the one that feeds the watchdog, starve.
+// Stop it well before the watchdog resets the board into the bootloader.
+#define AUDIO_STALL_MS 1000
+
 void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
   ProgramVector* pv = getProgramVector();  
   pv->audio_input = rx;
@@ -216,6 +227,19 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 
   if(audioTask != NULL){
     BaseType_t yield = pdFALSE;
+    // the patch is still on the previous block: this one is missed
+    if(audioBusy){
+      audioOverruns++;
+      if(++audioBusyBlocks == AUDIO_STALL_MS*(AUDIO_SAMPLINGRATE/1000)/size){
+	error(PROGRAM_ERROR, "Patch overrun");
+	program.exitProgram(true);
+	// switch to the manager even if it was already ready to run: the
+	// scheduler is cooperative, and the patch won't yield
+	yield = pdTRUE;
+      }
+    }else{
+      audioBusyBlocks = 0;
+    }
     // wake up audio task
     vTaskNotifyGiveFromISR(audioTask, &yield);
     portYIELD_FROM_ISR(yield);
@@ -246,12 +270,17 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 
 /* called by the program when an error or anomaly has occured */
 void onProgramStatus(ProgramVectorAudioStatus status){
-  program.exitProgram(false);
-  char msg[] = "Err xx";
+  // static: error() keeps the pointer, and this task's stack goes with it
+  static char msg[] = "Err xx";
   msg[4] = '0'+(status/10);
   msg[5] = '0'+(status%10);
   error(PROGRAM_ERROR, msg);
-  for(;;);
+  program.exitProgram(false);
+  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
+  // only gets to stop this task once it blocks. Spinning here starved every
+  // task until the watchdog reset the board into the bootloader.
+  for(;;)
+    vTaskDelay(portMAX_DELAY);
 }
 
 __weak int16_t getParameterValue(uint8_t pid){
@@ -309,8 +338,10 @@ void onProgramReady(){
 #ifdef DEBUG_DWT
   pv->cycles_per_block = DWT->CYCCNT;
 #endif
+  audioBusy = false;
   /* Block indefinitely (released by audioCallback) */
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+  audioBusy = true;
 #ifdef DEBUG_DWT
   DWT->CYCCNT = 0;
 #endif
@@ -662,6 +693,7 @@ void runManagerTask(void* p){
 	owl.setMessageCallback(NULL);
 	vTaskDelete(audioTask);
 	audioTask = NULL;
+	audioBusy = false;
 #ifdef USE_CODEC
 	codec.clear();
 #endif
@@ -689,6 +721,9 @@ void runManagerTask(void* p){
     }
     if(ulNotifiedValue & START_PROGRAM_NOTIFICATION){ // start
       if(audioTask == NULL && getPatchDefinition()->isValid()){
+	audioBusy = false;
+	audioOverruns = 0;
+	audioBusyBlocks = 0;
 	audioTask = xTaskCreateStatic(runAudioTask, "Audio", PROGRAMSTACK_SIZE/sizeof(portSTACK_TYPE),
 				      NULL, AUDIO_TASK_PRIORITY, (StackType_t*)PROGRAMSTACK, &audioTaskBuffer);
       }
@@ -825,6 +860,10 @@ uint32_t ProgramManager::getManagerStackAllocation(){
 
 uint32_t ProgramManager::getCyclesPerBlock(){
   return getProgramVector()->cycles_per_block;  
+}
+
+uint32_t ProgramManager::getAudioOverruns(){
+  return audioOverruns;
 }
 
 uint32_t ProgramManager::getHeapMemoryUsed(){

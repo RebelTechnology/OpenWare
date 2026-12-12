@@ -53,6 +53,8 @@ public:
   }
 
   uint32_t getCyclesPerBlock();
+  /** audio blocks missed by the running patch since it started */
+  uint32_t getAudioOverruns();
   uint32_t getHeapMemoryUsed();
   uint8_t getProgramIndex();
   bool isProgramRunning();
