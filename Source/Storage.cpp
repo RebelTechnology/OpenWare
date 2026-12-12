@@ -91,8 +91,9 @@ void Storage::index(){
     while(i < last){
       Resource* resource = &resources[i];
       ResourceHeader* header = resource->getHeader();
-      if(resource->isUsed()){
-	// isUsed() checks the size, so each step moves forward and stays in storage
+      if(resource->isUsed() && !resource->isInMemory()){
+	// isUsed() checks the size, so each step moves forward and stays in storage;
+	// it doesn't bound in-memory sizes, and stored headers are never in memory
 	ResourceHeader* next = resource->getNextHeader();
 	if(resource->isValid())
 	  i++;
@@ -129,8 +130,9 @@ void Storage::index(){
   resources[i].setHeader(header);
   flash_read(address, (uint8_t*)header, sizeof(ResourceHeader));
   while(header < &nor_index[MAX_SPI_FLASH_HEADERS-1] && !resources[i].isFree()){
-    if(resources[i].isUsed()){
-      // isUsed() checks the size, so each step moves forward and stays in storage
+    if(resources[i].isUsed() && !resources[i].isInMemory()){
+      // isUsed() checks the size, so each step moves forward and stays in storage;
+      // it doesn't bound in-memory sizes, and stored headers are never in memory
       address += resources[i].getTotalSize();
       if(resources[i].isValid())
 	resources[++i].setHeader(++header);
