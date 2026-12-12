@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest MidiWriterTest
+TESTS = BitStateTest ParameterControllerTest ScreenBufferTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest MidiWriterTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
@@ -32,6 +32,15 @@ $(BUILD)/FirmwareLoaderTest: FirmwareLoaderTest.cpp $(BUILD)/sysex.o $(BUILD)/cr
 $(BUILD)/include/FirmwareLoader.hpp: ../Source/FirmwareLoader.hpp
 	@mkdir -p $(dir $@)
 	cp $< $@
+
+# ParameterController.hpp with Source/'s device.h and errorhandlers.h; stubs/ gives hardware.h.
+$(BUILD)/ParameterControllerTest: ParameterControllerTest.cpp ../Source/ParameterController.hpp $(wildcard stubs/*.h) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs $< -o $@
+
+# ScreenBuffer.cpp on a mono SSD1309 screen, as Genius (stubs/ gives hardware.h);
+# the sanitizers see reads past the font.
+$(BUILD)/ScreenBufferTest: ScreenBufferTest.cpp ../Source/ScreenBuffer.cpp ../Source/ScreenBufferMono.cpp ../Source/font.c $(wildcard stubs/*.h) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) -DSSD1309 -Istubs $(filter %.cpp,$^) -o $@
 
 $(BUILD)/MidiStreamReaderTest: MidiStreamReaderTest.cpp ../Source/MidiStreamReader.cpp | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) $^ -o $@
