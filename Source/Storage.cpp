@@ -351,13 +351,15 @@ bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
     }
   }
   erase(flags);
-  if(flags & RESOURCE_MEMORY_MAPPED){
+  // write back to the storage that erase() erased
 #ifdef USE_FLASH
+  if(flags & RESOURCE_MEMORY_MAPPED){
     eeprom_unlock();
     eeprom_write_block(INTERNAL_STORAGE_BEGIN, buffer, offset);
     eeprom_lock();
+  }else
 #endif
-  }else{
+  {
 #ifdef USE_NOR_FLASH
     flash_write(0, (uint8_t*)buffer, offset);
 #endif
@@ -421,6 +423,9 @@ size_t Storage::writeResource(ResourceHeader* header){
   }
 #ifndef USE_NOR_FLASH
   header->flags |= RESOURCE_MEMORY_MAPPED; // save everything mem mapped
+#endif
+#ifndef USE_FLASH
+  header->flags &= ~RESOURCE_MEMORY_MAPPED; // no internal flash storage
 #endif
   size_t length = header->size+sizeof(ResourceHeader);
   uint32_t flags = header->flags;

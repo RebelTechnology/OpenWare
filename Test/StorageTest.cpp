@@ -277,6 +277,33 @@ static void writeWithDefrag(){
   CHECK(matches("big.bin", makeData(big, 105)));
 }
 
+// #152: without internal flash a memory-mapped flag is ignored, and a defrag
+// writes back to the NOR flash it erased
+static void memoryMappedWithoutInternalFlash(){
+  reset();
+  auto patch = makeData(100, 14);
+  CHECK(store("patch", patch, RESOURCE_PORT_MAPPED|RESOURCE_USER_PATCH|1) > 0);
+  // an erased resource fills the rest but 512 bytes
+  writeCorruptHeader(0x100, RESOURCE_ERASED_MAGIC, EXTERNAL_STORAGE_SIZE - 0x100 - 512 - sizeof(ResourceHeader), RESOURCE_PORT_MAPPED);
+  storage.index();
+  CHECK(storage.getFreeSize(RESOURCE_PORT_MAPPED) == 512);
+  auto c = makeData(1000, 15);
+  errors.clear();
+  CHECK(store("c.bin", c, RESOURCE_PORT_MAPPED|RESOURCE_MEMORY_MAPPED|2) > 0);
+  CHECK(errors.empty());
+  CHECK(matches("patch", patch));
+  CHECK(matches("c.bin", c));
+  storage.init(); // from flash again
+  CHECK(matches("patch", patch));
+  CHECK(matches("c.bin", c));
+  // a defrag with both flags writes back to the NOR flash
+  CHECK(storage.eraseResource("c.bin"));
+  std::vector<char> buffer(storage.getUsedSize(RESOURCE_PORT_MAPPED|RESOURCE_MEMORY_MAPPED));
+  CHECK(storage.defrag(buffer.data(), buffer.size(), RESOURCE_PORT_MAPPED|RESOURCE_MEMORY_MAPPED));
+  CHECK(matches("patch", patch));
+  CHECK(countValid() == 1);
+}
+
 int main(){
   writeAndRead();
   namePadding();
@@ -285,6 +312,7 @@ int main(){
   fuzzIndex();
   defrag();
   writeWithDefrag();
+  memoryMappedWithoutInternalFlash();
   printf("StorageTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }
