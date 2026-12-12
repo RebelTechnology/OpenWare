@@ -85,22 +85,22 @@ void MidiHandler::handleControlChange(uint8_t status, uint8_t cc, uint8_t value)
   case MIDI_CC_EFFECT_CTRL_2:
     setParameterValue(PARAMETER_H, value<<5);
     break;
-#ifdef USE_ADC
-  case PATCH_CONTROL:
-    /* Remote control: 0=local, 127=MIDI */
-    if(value){
-      extern ADC_HandleTypeDef ADC_PERIPH;
-      extern uint16_t adc_values[NOF_ADC_VALUES];
-      HAL_StatusTypeDef ret = HAL_ADC_Start_DMA(&ADC_PERIPH, (uint32_t*)adc_values, NOF_ADC_VALUES);
-      if(ret != HAL_OK)
-	error(CONFIG_ERROR, "ADC Start failed");
-    }else{
-      extern ADC_HandleTypeDef ADC_PERIPH;
-      HAL_StatusTypeDef ret = HAL_ADC_Stop_DMA(&ADC_PERIPH);
-      if(ret != HAL_OK)
+#if defined USE_ADC && !defined OWL_WAVETABLE /* as in Owl.cpp, which starts the ADC */
+  case PATCH_CONTROL: {
+    /* Remote control: 0=local (ADC on), 127=MIDI (ADC off) */
+    extern ADC_HandleTypeDef ADC_PERIPH;
+    bool running = HAL_ADC_GetState(&ADC_PERIPH) & HAL_ADC_STATE_REG_BUSY;
+    bool remote = value >= 64;
+    if(remote && running){
+      if(HAL_ADC_Stop_DMA(&ADC_PERIPH) != HAL_OK)
 	error(CONFIG_ERROR, "ADC Stop failed");
+    }else if(!remote && !running){
+      extern uint16_t adc_values[NOF_ADC_VALUES];
+      if(HAL_ADC_Start_DMA(&ADC_PERIPH, (uint32_t*)adc_values, NOF_ADC_VALUES) != HAL_OK)
+	error(CONFIG_ERROR, "ADC Start failed");
     }
     break;
+  }
 #endif
   case PATCH_BUTTON:
     setButtonValue(PUSHBUTTON, value < 64 ? 0 : 255);
