@@ -18,6 +18,7 @@ extern "C" {
 class ProgramManager {
 private:
   uint8_t patchindex = 0;
+  volatile bool flashWritePending = false;
   void notifyManager(uint32_t ulValue);
   void notifyManagerFromISR(uint32_t ulValue);
 public:
@@ -43,6 +44,13 @@ public:
   void sendResource(Resource* resource);
   void eraseFromFlash(uint8_t sector);
   void saveToFlash(uint8_t sector, void* address, uint32_t length);
+  /* true from saveToFlash until the flash task is done reading the data */
+  bool isFlashWritePending(){
+    return flashWritePending;
+  }
+  void setFlashWritePending(bool pending){
+    flashWritePending = pending;
+  }
 
   uint32_t getCyclesPerBlock();
   uint32_t getHeapMemoryUsed();

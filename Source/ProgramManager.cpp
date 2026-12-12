@@ -11,6 +11,7 @@
 #include "BootloaderStorage.h"
 #include "VersionToken.h"
 #include "message.h"
+#include "PatchMemory.h"
 #ifdef USE_CODEC
 #include "Codec.h"
 #endif
@@ -393,9 +394,9 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
 #ifdef PROGRAM_VECTOR_V13
   extern uint8_t _PATCHRAM, _PATCHRAM_END;
   uint8_t* end = (uint8_t*)def->getStackBase(); // program end
-  uint32_t remain = &_PATCHRAM_END - end; // space left (don't use patch declared stack size)
-  if(end < &_PATCHRAM || end+remain > &_PATCHRAM_END) // sanity check
-    remain = 0; // prevent errors if program stack is not linked to PATCHRAM
+  // space left (don't use patch declared stack size), or 0 if the program
+  // stack is not linked to PATCHRAM
+  uint32_t remain = getRemainingMemory(end, &_PATCHRAM, &_PATCHRAM_END);
 #ifdef USE_PLUS_RAM
   extern uint8_t _PLUSRAM, _PLUSRAM_END, _PLUSRAM_SIZE, _PATCHRAM_SIZE;
   uint8_t* plusend = (uint8_t*)&_PLUSRAM;
@@ -404,7 +405,7 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
     end = (uint8_t*)&_PATCHRAM;
     remain = (uint32_t)&_PATCHRAM_SIZE; // use all of PATCHRAM for heap
     plusend = (uint8_t*)def->getStackBase();
-    plusremain = &_PLUSRAM_END - plusend;
+    plusremain = getRemainingMemory(plusend, &_PLUSRAM, &_PLUSRAM_END);
   }
 #endif
   static MemorySegment heapSegments[5] = {};
@@ -486,6 +487,7 @@ void programFlashTask(void* p){
       program.loadProgram(index);
     }
   }
+  program.setFlashWritePending(false); // done reading the source
   program.resetProgram(false);
   owl.setOperationMode(RUN_MODE); // in case no program available
   utilityTask = NULL;
@@ -644,10 +646,13 @@ void runManagerTask(void* p){
       }
     }
     if(ulNotifiedValue & PROGRAM_FLASH_NOTIFICATION){ // program flash
-      if(utilityTask != NULL)
+      if(utilityTask != NULL){
         error(PROGRAM_ERROR, "Utility task already running");
-      else
-	xTaskCreate(programFlashTask, "Flash Write", UTILITY_TASK_STACK_SIZE, NULL, FLASH_TASK_PRIORITY, &utilityTask);
+	program.setFlashWritePending(false);
+      }else if(xTaskCreate(programFlashTask, "Flash Write", UTILITY_TASK_STACK_SIZE, NULL, FLASH_TASK_PRIORITY, &utilityTask) != pdPASS){
+        error(PROGRAM_ERROR, "Failed to start flash task");
+	program.setFlashWritePending(false);
+      }
     }else if(ulNotifiedValue & ERASE_FLASH_NOTIFICATION){ // erase flash
       if(utilityTask != NULL)
         error(PROGRAM_ERROR, "Utility task already running");
@@ -826,8 +831,10 @@ extern "C" {
        configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2.  This hook
        function is called from PendSV ISR if a stack overflow is detected. */
     // vTaskDelete(pxTask); // seems to just get stuck
-    if(pxTask == utilityTask)
+    if(pxTask == utilityTask){
       utilityTask = NULL;
+      program.setFlashWritePending(false);
+    }
     if(pxTask == audioTask)
       audioTask = NULL;
     error(PROGRAM_ERROR, "stack overflow");
@@ -847,6 +854,7 @@ void ProgramManager::eraseFromFlash(uint8_t sector){
 }
 
 void ProgramManager::saveToFlash(uint8_t sector, void* address, uint32_t length){
+  flashWritePending = true;
   flashSectorToWrite = sector;
   flashAddressToWrite = address;
   flashSizeToWrite = length;
