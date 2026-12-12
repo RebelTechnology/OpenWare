@@ -4,7 +4,7 @@
 #define OWL_WIZARD
 #define HARDWARE_ID                  WIZARD_HARDWARE
 #define HARDWARE_VERSION             "Wizard"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-WIZARD"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-WIZARD"
 /* #define FASCINATION_MACHINE */
 
 #define USE_SPI_FLASH

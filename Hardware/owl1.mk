@@ -33,4 +33,5 @@ ARCH_FLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 ARCH_FLAGS += -fsingle-precision-constant
 DEF_FLAGS = -DSTM32F405xx -DARM_MATH_CM4
 DEF_FLAGS += -D__FPU_PRESENT=1U
+DEF_FLAGS += -DOWL_PLATFORM_NAME=\"OWL1\" # USB device name prefix
 S_SRC = $(OPENWARE)/Source/startup_owl1.s

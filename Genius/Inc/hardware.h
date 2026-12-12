@@ -4,7 +4,7 @@
 #define OWL_GENIUS
 #define HARDWARE_ID                  GENIUS_HARDWARE
 #define HARDWARE_VERSION             "Genius"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-GENIUS"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-GENIUS"
 
 #define USE_SPI_FLASH
 #define NO_INTERNAL_FLASH

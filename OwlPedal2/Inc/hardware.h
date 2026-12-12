@@ -4,7 +4,7 @@
 #define OWL_PEDAL
 #define HARDWARE_ID                  OWL_PEDAL_HARDWARE
 #define HARDWARE_VERSION             "OWL Pedal mkII"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-PEDAL"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-PEDAL"
 
 #define EXPRESSION_MODE_EXP_TRS      1
 #define EXPRESSION_MODE_EXP_RTS      2

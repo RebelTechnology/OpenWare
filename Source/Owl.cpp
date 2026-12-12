@@ -232,7 +232,7 @@ const char* getDeviceName(){
   if(ptr == 0){
     uint32_t hash = HAL_GetUIDw0() ^ HAL_GetUIDw1() ^ HAL_GetUIDw2(); // hash into 32-bit value
     hash = (hash>>16)^(hash&0xffff); // hash into 16-bit value
-    char* p = stpcpy(name, "OWL-" HARDWARE_VERSION "-");
+    char* p = stpcpy(name, OWL_PLATFORM_NAME "-" HARDWARE_VERSION "-");
     stpcpy(p, msg_itoa(hash, 16));
     ptr = name;
   }
