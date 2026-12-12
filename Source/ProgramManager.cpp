@@ -220,6 +220,28 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
     vTaskNotifyGiveFromISR(audioTask, &yield);
     portYIELD_FROM_ISR(yield);
   }
+#ifdef USE_USBD_AUDIO
+  else{
+    // No patch: keep the USB audio streams moving, as a patch that outputs
+    // silence would, so that USB recording doesn't run dry and playback
+    // doesn't fill up.
+    size_t len = size*AUDIO_CHANNELS;
+#if defined USE_USBD_AUDIO_RX && defined USE_USBD_AUDIO_RX_PRE_FX
+    usbd_rx_convert(tx, len); // dropped: there is no patch input to feed
+#endif
+    memset(tx, 0, len*sizeof(int32_t));
+#ifdef USE_USBD_AUDIO_TX
+#ifdef USE_USBD_AUDIO_TX_PRE_FX
+    usbd_tx_convert(rx, len);
+#else
+    usbd_tx_convert(tx, len);
+#endif
+#endif
+#if defined USE_USBD_AUDIO_RX && !defined USE_USBD_AUDIO_RX_PRE_FX
+    usbd_rx_convert(tx, len);
+#endif
+  }
+#endif /* USE_USBD_AUDIO */
 }
 
 /* called by the program when an error or anomaly has occured */
