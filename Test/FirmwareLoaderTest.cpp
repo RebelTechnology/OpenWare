@@ -162,6 +162,25 @@ static void outOfSequence(){
   CHECK(lastError == "SysEx package out of sequence");
 }
 
+// #146: an upload dropped mid transfer (e.g. by a program change) writes nothing more
+static void cancelledUpload(){
+  loader.clear();
+  CHECK(!loader.isLoading());
+  CHECK(send(0, encodeInt(100)) == 0);
+  CHECK(loader.isLoading());
+  CHECK(send(1, encode(makeData(10))) == 0);
+  loader.setError("Upload cancelled by program change");
+  CHECK(!loader.isLoading());
+  std::fill(patchram.begin(), patchram.end(), 0);
+  CHECK(send(2, encode(makeData(10))) < 0);
+  CHECK(lastError == "SysEx package out of sequence");
+  CHECK(std::all_of(patchram.begin(), patchram.end(), [](uint8_t b){ return b == 0; }));
+  CHECK(!loader.isLoading());
+  Bytes data = makeData(20);
+  CHECK(upload(data, 203, crc32(data.data(), data.size(), 0)) > 0);
+  CHECK(loader.isLoading()); // a complete upload still holds the buffer
+}
+
 int main(){
   validUpload();
   badChecksum();
@@ -172,6 +191,7 @@ int main(){
   shortPatch();
   saveName();
   outOfSequence();
+  cancelledUpload();
   printf("FirmwareLoaderTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }

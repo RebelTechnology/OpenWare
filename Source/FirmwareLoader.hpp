@@ -35,6 +35,11 @@ public:
     return ready;
   }
 
+  /* true while the load buffer holds an upload, complete or not */
+  bool isLoading(){
+    return buffer != NULL;
+  }
+
   int setError(const char* msg){
     error(PROGRAM_ERROR, msg);
     clear();

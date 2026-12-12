@@ -47,6 +47,10 @@ void MidiHandler::handleProgramChange(uint8_t status, uint8_t pid){
   if(pid == 0){
     runProgram();
   }else{
+    // the upload buffer is also patch memory: starting a patch would
+    // zero-fill it as heap, so drop the upload first
+    if(loader.isLoading())
+      loader.setError("Upload cancelled by program change");
     program.loadProgram(pid);
     program.resetProgram(true);
   }
