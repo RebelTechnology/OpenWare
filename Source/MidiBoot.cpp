@@ -441,7 +441,7 @@ void MidiHandler::handleControlChange(uint8_t status, uint8_t cc, uint8_t value)
 }
 
 void usbd_midi_rx(uint8_t *buffer, uint32_t length){
-  for(uint16_t i=0; i<length; i+=4){
+  for(uint32_t i=0; i+4<=length; i+=4){ // whole 4-byte event packets only
     if(!midi_rx.readMidiFrame(buffer+i))
       midi_rx.reset();
   }
