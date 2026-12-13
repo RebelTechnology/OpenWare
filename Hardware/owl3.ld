@@ -5,6 +5,13 @@ ENTRY(Reset_Handler)
 _Min_Heap_Size  = 0x200; /* required amount of heap  */
 _Min_Stack_Size = 0x200; /* required amount of stack */
 
+/* NULL pointer guard at the bottom of ITCM, below the main stack. MPU_Config()
+   makes it no access and no execute, so that reads, writes and calls through
+   NULL, or a NULL pointer plus a small offset, fault instead of landing in the
+   interrupt stack. It also catches a main stack overflow. Must be a power of
+   two, at least 32 bytes (MPU region size and alignment). */
+_NULL_GUARD_SIZE = 0x400;
+
 /* Specify the memory areas */
 MEMORY
 {
@@ -130,6 +137,16 @@ SECTIONS
     end = .;           /* system heap, used e.g. by printf in DEBUG builds */
     . = . + _Min_Heap_Size;
   } >DTCMRAM
+
+  /* NULL pointer guard, see _NULL_GUARD_SIZE: the main stack grows down to it */
+  .null_guard (NOLOAD) :
+  {
+    PROVIDE (_NULL_GUARD = .);
+    . = . + _NULL_GUARD_SIZE;
+  } >ITCMRAM
+  ASSERT(_NULL_GUARD == 0, "NULL guard must start at address 0")
+  ASSERT(_NULL_GUARD_SIZE >= 32 && (_NULL_GUARD_SIZE & (_NULL_GUARD_SIZE - 1)) == 0,
+         "NULL guard size must be a power of two, at least 32 bytes")
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack :
