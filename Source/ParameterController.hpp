@@ -37,18 +37,19 @@ public:
     return "";
   }
   bool isInput(uint8_t pid){
-    return pid < NOF_PARAMETERS && !(outputs & (1<<pid));
+    return pid < NOF_PARAMETERS && !(outputs & (1ULL<<pid));
   }
   bool isOutput(uint8_t pid){
-    return pid < NOF_PARAMETERS && outputs & (1<<pid);
+    return pid < NOF_PARAMETERS && outputs & (1ULL<<pid);
   }
   virtual void setName(uint8_t pid, const char* name){
     // todo : take flags, set type (parameter/button), set polarity (unipolar/bipolar)
     if(pid < NOF_PARAMETERS){
-      if(name[strlen(name)-1] == '>')
-        outputs |= 1<<pid;
+      size_t len = strlen(name);
+      if(len > 0 && name[len-1] == '>')
+        outputs |= 1ULL<<pid;
       else
-        outputs &= ~(1<<pid);
+        outputs &= ~(1ULL<<pid);
       strncpy(names[pid], name, 11);
     }
   }

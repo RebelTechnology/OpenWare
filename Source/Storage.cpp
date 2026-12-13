@@ -91,8 +91,9 @@ void Storage::index(){
     while(i < last){
       Resource* resource = &resources[i];
       ResourceHeader* header = resource->getHeader();
-      if(resource->isUsed()){
-	// isUsed() checks the size, so each step moves forward and stays in storage
+      if(resource->isUsed() && !resource->isInMemory()){
+	// isUsed() checks the size, so each step moves forward and stays in storage;
+	// it doesn't bound in-memory sizes, and stored headers are never in memory
 	ResourceHeader* next = resource->getNextHeader();
 	if(resource->isValid())
 	  i++;
@@ -129,8 +130,9 @@ void Storage::index(){
   resources[i].setHeader(header);
   flash_read(address, (uint8_t*)header, sizeof(ResourceHeader));
   while(header < &nor_index[MAX_SPI_FLASH_HEADERS-1] && !resources[i].isFree()){
-    if(resources[i].isUsed()){
-      // isUsed() checks the size, so each step moves forward and stays in storage
+    if(resources[i].isUsed() && !resources[i].isInMemory()){
+      // isUsed() checks the size, so each step moves forward and stays in storage;
+      // it doesn't bound in-memory sizes, and stored headers are never in memory
       address += resources[i].getTotalSize();
       if(resources[i].isValid())
 	resources[++i].setHeader(++header);
@@ -351,13 +353,15 @@ bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
     }
   }
   erase(flags);
-  if(flags & RESOURCE_MEMORY_MAPPED){
+  // write back to the storage that erase() erased
 #ifdef USE_FLASH
+  if(flags & RESOURCE_MEMORY_MAPPED){
     eeprom_unlock();
     eeprom_write_block(INTERNAL_STORAGE_BEGIN, buffer, offset);
     eeprom_lock();
+  }else
 #endif
-  }else{
+  {
 #ifdef USE_NOR_FLASH
     flash_write(0, (uint8_t*)buffer, offset);
 #endif
@@ -421,6 +425,9 @@ size_t Storage::writeResource(ResourceHeader* header){
   }
 #ifndef USE_NOR_FLASH
   header->flags |= RESOURCE_MEMORY_MAPPED; // save everything mem mapped
+#endif
+#ifndef USE_FLASH
+  header->flags &= ~RESOURCE_MEMORY_MAPPED; // no internal flash storage
 #endif
   size_t length = header->size+sizeof(ResourceHeader);
   uint32_t flags = header->flags;
