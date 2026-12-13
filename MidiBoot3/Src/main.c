@@ -212,10 +212,8 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_FMC_Init();
-#if SPI_FLASH_HANDLE == hspi1
-  MX_SPI1_Init();
-#elif SPI_FLASH_HANDLE == hspi5
-  MX_SPI5_Init();
+#ifdef SPI_FLASH_INIT
+  SPI_FLASH_INIT(); /* hardware.h: the init of the SPI that SPI_FLASH_HANDLE names */
 #endif
   MX_USB_OTG_FS_PCD_Init();
   /* USER CODE BEGIN 2 */

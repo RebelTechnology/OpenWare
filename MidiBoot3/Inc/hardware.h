@@ -17,6 +17,7 @@
   #define BOOT1_GPIO_Port GPIOC
   #define USE_SPI_FLASH
   #define SPI_FLASH_HANDLE             hspi5
+  #define SPI_FLASH_INIT()             MX_SPI5_Init()
 #elif defined OWL_LICH
   #define HARDWARE_VERSION    "OWL Lich3 Boot"
   #define HARDWARE_ID         LICH_HARDWARE
@@ -31,11 +32,13 @@
   #define LED2_GPIO_Port GPIOF
   #define USE_SPI_FLASH
   #define SPI_FLASH_HANDLE             hspi1
+  #define SPI_FLASH_INIT()             MX_SPI1_Init()
 #elif defined OWL_MAGUS
   #define HARDWARE_VERSION    "OWL Magus3 Boot"
   #define HARDWARE_ID         MAGUS_HARDWARE
   #define APPLICATION_ADDRESS 0x08020000
   #define USE_SPI_FLASH
+  #define SPI_FLASH_INIT()             MX_SPI1_Init() /* SPI_FLASH_HANDLE defaults to hspi1 */
 #elif defined OWL_XIBECA
   #define HARDWARE_VERSION    "OWL Xibeca Boot"
   #define HARDWARE_ID         XIBECA_HARDWARE
