@@ -272,6 +272,7 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
    handle: the task must not delete itself, because the idle task finishes
    that later, and a new audio task may be started in the same static TCB
    and stack before it does. */
+static void stopAudioTask() __attribute__((noreturn));
 static void stopAudioTask(){
   program.exitProgram(false);
   // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
@@ -281,15 +282,67 @@ static void stopAudioTask(){
     vTaskDelay(portMAX_DELAY);
 }
 
+/* report a program error and wait, in the program task, to be stopped */
+static void stopProgram(const char* msg) __attribute__((noreturn));
+static void stopProgram(const char* msg){
+  error(PROGRAM_ERROR, msg);
+  stopAudioTask();
+}
+
 /* called by the program when an error or anomaly has occured */
 void onProgramStatus(ProgramVectorAudioStatus status){
   // static: error() keeps the pointer, and this task's stack goes with it
   static char msg[] = "Err xx";
   msg[4] = '0'+(status/10);
   msg[5] = '0'+(status%10);
-  error(PROGRAM_ERROR, msg);
-  stopAudioTask();
+  stopProgram(msg);
 }
+
+#ifdef STM32H7xx
+extern "C" {
+  extern volatile int8_t fault_code;
+  extern volatile uint32_t fault_address;
+  extern volatile uint32_t fault_pc;
+  extern volatile uint8_t fault_address_valid;
+
+  /* true if sp is on the program task stack: used by the fault handler */
+  int isProgramStack(const uint32_t* sp){
+    const uint8_t* p = (const uint8_t*)sp;
+    return audioTask != NULL && p >= PROGRAMSTACK &&
+      p + 8*sizeof(uint32_t) <= PROGRAMSTACK + sizeof(PROGRAMSTACK);
+  }
+
+  static char* fault_hex(char* p, uint32_t value){
+    *p++ = '0';
+    *p++ = 'x';
+    int shift = 28;
+    while(shift > 0 && (value >> shift) == 0)
+      shift -= 4;
+    for(; shift >= 0; shift -= 4)
+      *p++ = "0123456789abcdef"[(value >> shift) & 0xf];
+    return p;
+  }
+
+  /* The fault handler returns here, in the program task, when the patch
+     faults, e.g. on a NULL pointer access. Reports the fault, e.g.
+     "Mem fault 0x4 pc 0x2000c1a4", and stops the patch. */
+  void programFault(void){
+    // static: error() keeps the pointer
+    static char msg[40];
+    char* p = stpcpy(msg, fault_code == MEM_ERROR ? "Mem" :
+		     fault_code == BUS_ERROR ? "Bus" : "Usage");
+    p = stpcpy(p, " fault ");
+    if(fault_address_valid){
+      p = fault_hex(p, fault_address);
+      *p++ = ' ';
+    }
+    p = stpcpy(p, "pc ");
+    p = fault_hex(p, fault_pc);
+    *p = '\0';
+    stopProgram(msg);
+  }
+}
+#endif /* STM32H7xx */
 
 __weak int16_t getParameterValue(uint8_t pid){
   if(pid < NOF_PARAMETERS)
