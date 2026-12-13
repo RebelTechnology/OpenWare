@@ -16,22 +16,22 @@ static int failures = 0;
 
 // simulated NOR flash: programming only clears bits, erase sets them
 static std::vector<uint8_t> nor(EXTERNAL_STORAGE_SIZE, 0xff);
+static bool nor_write_fails = false, nor_erase_fails = false; // a flash that stops answering
 extern "C" {
   int flash_init(void*){ return 0; }
-  int flash_wait(){ return 0; }
   int flash_read(uint32_t address, uint8_t* data, size_t length){
     if(address + length > nor.size()) return -1;
     memcpy(data, &nor[address], length);
     return 0;
   }
   int flash_write(uint32_t address, const uint8_t* data, size_t length){
-    if(address + length > nor.size()) return -1;
+    if(address + length > nor.size() || nor_write_fails) return -1;
     for(size_t i = 0; i < length; ++i)
       nor[address+i] &= data[i];
     return 0;
   }
   int flash_erase(uint32_t address, size_t size){
-    if(address + size > nor.size()) return -1;
+    if(address + size > nor.size() || nor_erase_fails) return -1;
     memset(&nor[address], 0xff, size);
     return 0;
   }
@@ -79,6 +79,7 @@ static bool matches(const char* name, const std::vector<uint8_t>& data){
 }
 
 static void reset(){
+  nor_write_fails = nor_erase_fails = false;
   std::fill(nor.begin(), nor.end(), 0xff);
   errors.clear();
   storage.init();
@@ -340,6 +341,57 @@ static void memoryMappedWithoutInternalFlash(){
   CHECK(countValid() == 1);
 }
 
+// #167: a stored name without a NUL in its field, and names of 16 or more characters
+static void unterminatedName(){
+  reset();
+  auto a = makeData(10, 19), b = makeData(10, 20);
+  CHECK(store("a.bin", a) > 0);
+  ResourceHeader h;
+  storage.writeResourceHeader(&h, "x", 10, 0x12345600, RESOURCE_PORT_MAPPED);
+  memcpy(h.name, "abcdefghijklmnop", sizeof(h.name)); // no NUL; the checksum's first byte is 0
+  flash_write(0x100, (uint8_t*)&h, sizeof(h));
+  storage.index();
+  CHECK(countValid() == 2);
+  CHECK(storage.getResourceByName("abcdefghijklmnop") == NULL);
+  CHECK(storage.getResourceByName("abcdefghijklmnopq") == NULL);
+  CHECK(storage.getResourceByName("abcdefghijklmno") == NULL);
+  CHECK(matches("a.bin", a));
+  CHECK(store("abcdefghijklmno", b) > 0); // 15 characters, the longest name stored
+  CHECK(matches("abcdefghijklmno", b));
+}
+
+// #168: a flash write or erase that fails (a poll timed out) is reported, and a
+// defrag doesn't write back over flash it couldn't erase
+static void flashFailures(){
+  reset();
+  auto a = makeData(1000, 16), b = makeData(70000, 17);
+  CHECK(store("a.bin", a) > 0);
+  nor_write_fails = true;
+  store("b.bin", b);
+  CHECK(reported("Write failed"));
+  nor_write_fails = false;
+  CHECK(matches("a.bin", a));
+  CHECK(storage.getResourceByName("b.bin") == NULL);
+  // erase
+  errors.clear();
+  nor_erase_fails = true;
+  CHECK(!storage.erase(RESOURCE_PORT_MAPPED));
+  CHECK(reported("Erase failed"));
+  CHECK(matches("a.bin", a));
+  // defrag: the erase fails, nothing is written back
+  CHECK(store("c.bin", makeData(500, 18)) > 0);
+  CHECK(storage.eraseResource("c.bin"));
+  std::vector<uint8_t> before(nor.begin(), nor.begin() + 64*1024);
+  std::vector<char> buffer(storage.getUsedSize(RESOURCE_PORT_MAPPED));
+  errors.clear();
+  CHECK(!storage.defrag(buffer.data(), buffer.size(), RESOURCE_PORT_MAPPED));
+  CHECK(reported("Erase failed"));
+  CHECK(std::vector<uint8_t>(nor.begin(), nor.begin() + 64*1024) == before);
+  nor_erase_fails = false;
+  CHECK(storage.erase(RESOURCE_PORT_MAPPED));
+  CHECK(countValid() == 0);
+}
+
 int main(){
   alarm(60); // a test that loops forever fails
   writeAndRead();
@@ -351,6 +403,8 @@ int main(){
   writeWithDefrag();
   inMemoryHeaders();
   memoryMappedWithoutInternalFlash();
+  flashFailures();
+  unterminatedName();
   printf("StorageTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }

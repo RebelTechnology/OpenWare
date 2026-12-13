@@ -65,7 +65,7 @@ extern "C" {
 #ifdef USE_USBD_MIDI
   // incoming data from USB device interface
   void usbd_midi_rx(uint8_t *buffer, uint32_t length){
-    for(size_t i=0; i<length; i+=4){
+    for(size_t i=0; i+4<=length; i+=4){ // whole 4-byte event packets only
       if(midiSystemDevice.readMidiFrame(buffer+i)){
 #ifdef USE_DIGITALBUS
         bus_tx_frame(buffer+i);

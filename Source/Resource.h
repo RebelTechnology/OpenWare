@@ -143,9 +143,6 @@ public:
   uint32_t getChecksum(){
     return header->checksum;
   }
-  void setName(const char* name){
-    strncpy(header->name, name, sizeof(header->name));
-  }
   void setHeader(ResourceHeader* header){
     this->header = header;
   }
