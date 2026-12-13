@@ -36,7 +36,7 @@ public:
   bool eraseResource(const char* name);
   bool eraseResource(Resource* resource);
   bool eraseResource(ResourceHeader* resource);
-  void erase(uint32_t flags = FLASH_DEFAULT_FLAGS);
+  bool erase(uint32_t flags = FLASH_DEFAULT_FLAGS);
   uint32_t getChecksum(Resource* resource);  
   uint32_t getChecksum(ResourceHeader* resource);
 

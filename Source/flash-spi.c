@@ -1,6 +1,7 @@
 #include "device.h"
 #include "errorhandlers.h"
 #include "flash.h"
+#include "support.h"
 #include <string.h>
 
 #ifdef USE_SPI_FLASH
@@ -16,8 +17,8 @@
 
 static uint8_t flash_readStatusReg (uint8_t reg);
 static uint32_t flash_readIdentification();
-static void flash_writeStatusReg (uint8_t reg, uint8_t data);
-static void flash_BulkErase (void);
+static int flash_writeStatusReg (uint8_t reg, uint8_t data);
+static int flash_BulkErase (void);
 
 //_____ External Definitions _______________________________________________________________________
 // Pin Mappings
@@ -47,13 +48,48 @@ static void flash_BulkErase (void);
 #endif
 
 
-int flash_wait(){
-  while (!(flash_readStatusReg(INST_READ_STATREG_1) & 0xff)){}
-  return 0;
-}
+// Status register 1 bits
+#define SR1_WIP					0x01 // write in progress
+#define SR1_WEL					0x02 // write enable latch
+
+/* Status poll deadlines in ms. These are assumptions, a few times the maximum
+ * times of an S25FL064L-class part (page program a few ms, 4/32/64 KB erase up
+ * to about 2 s, chip erase a few minutes), so a chip that stops answering
+ * gives an error instead of a hang. */
+#define FLASH_TIMEOUT_WEL			10
+#define FLASH_TIMEOUT_PROGRAM			100
+#define FLASH_TIMEOUT_STATREG			1000
+#define FLASH_TIMEOUT_ERASE			10000
+#define FLASH_TIMEOUT_CHIP_ERASE		600000
 
 static void _flash_writeEN (void);
 static void _flash_writeDIS (void);
+
+/* Poll status register 1 until (status & mask) == match, refreshing the
+ * watchdog. Returns 0, or -1 after timeout ms. */
+static int flash_poll(uint8_t mask, uint8_t match, uint32_t timeout){
+  uint32_t start = HAL_GetTick();
+  while((flash_readStatusReg(INST_READ_STATREG_1) & mask) != match){
+    if(HAL_GetTick() - start > timeout)
+      return -1;
+    device_watchdog_tickle();
+  }
+  return 0;
+}
+
+/* Wait for the write in progress bit to clear, then make sure the write enable
+ * latch is cleared. Returns 0, or -1 on timeout. */
+static int flash_waitReady(uint32_t timeout){
+  int ret = flash_poll(SR1_WIP, 0, timeout);
+  uint32_t start = HAL_GetTick();
+  while(flash_readStatusReg(INST_READ_STATREG_1) & SR1_WEL){
+    if(HAL_GetTick() - start > FLASH_TIMEOUT_WEL)
+      return -1;
+    _flash_writeDIS();
+  }
+  return ret;
+}
+
 static void spi_read_page(uint32_t address, uint8_t* data, uint16_t length);
 
 SPI_HandleTypeDef* FLASH_SPIConfig;
@@ -137,14 +173,17 @@ int flash_write(uint32_t address, const uint8_t* data, size_t length){
   uint8_t cmd[4];
   cmd[0] = INST_PAGE_PROGRAM; // PP Page Program 1-1-1, 0x02, up to 108Mhz
 
-  size_t ret = 0;
+  int ret = 0;
   while(ret == 0 && length > 0){
 
     _flash_writeEN();
     flash_WP_Disable();
 	
     // wait for write enable latch WEL
-    while (!(flash_readStatusReg(INST_READ_STATREG_1) & 0x02)){}
+    if(flash_poll(SR1_WEL, SR1_WEL, FLASH_TIMEOUT_WEL) != 0){
+      flash_WP_Enable();
+      return -1;
+    }
 
     size_t len = length > 256 ? 256 : length;
 
@@ -166,9 +205,6 @@ int flash_write(uint32_t address, const uint8_t* data, size_t length){
     data += len;
     address += len;
 
-    // Wait for write to finish
-    while (flash_readStatusReg(INST_READ_STATREG_1) & 0x01){}
-
     /* While not obvious from the data sheet, multiple page programming only works if enable command is also sent. */
     /* "After a programming command is issued, the programming operation status can be checked using the  */
     /*    Read Status Register 1 command. The WIP bit (SR1V[0]) will indicate  when the programming operation  */
@@ -177,8 +213,9 @@ int flash_write(uint32_t address, const uint8_t* data, size_t length){
 											   	
     flash_WP_Enable();
 		
-    // Check that the write enable latch has been cleared
-    while (flash_readStatusReg(INST_READ_STATREG_1) & 0x02) {_flash_writeDIS();}
+    // Wait for write to finish, check that the write enable latch has been cleared
+    if(flash_waitReady(FLASH_TIMEOUT_PROGRAM) != 0)
+      ret = -1;
   }
   return ret;
 }
@@ -217,7 +254,7 @@ uint8_t flash_readStatusReg (uint8_t ucInstruction)
   return ucData;
 }
 
-void flash_writeStatusReg (uint8_t reg, uint8_t data)
+int flash_writeStatusReg (uint8_t reg, uint8_t data)
 {	
 	uint8_t ucInstruction = INST_WRITE_STATREG;
 	
@@ -233,11 +270,8 @@ void flash_writeStatusReg (uint8_t reg, uint8_t data)
 	flash_WP_Enable();						// Enable write protect
 	flash_Deselect();							// Deselect device
 	
-	// Wait for write to finish
-	while (flash_readStatusReg(INST_READ_STATREG_1) & 0x01){}
-	
-	// Check that the write enable latch has been cleared
-	while (flash_readStatusReg(INST_READ_STATREG_1) & 0x02) {_flash_writeDIS();}
+	// Wait for write to finish, check that the write enable latch has been cleared
+	return flash_waitReady(FLASH_TIMEOUT_STATREG);
 }
 
 int flash_init(void* handle) {
@@ -256,7 +290,7 @@ int flash_init(void* handle) {
 
 //_____ Erase Functions 
 /* entire chip erase */
-void flash_BulkErase (void)
+int flash_BulkErase (void)
 {	
 	uint8_t ucInstruction = INST_ERASE_CHIP;
 	
@@ -270,11 +304,8 @@ void flash_BulkErase (void)
 	flash_WP_Enable();							// Enable write protect
 	flash_Deselect();								// Deselect device
 	
-	// Wait for write to finish
-	while (flash_readStatusReg(INST_READ_STATREG_1) & 0x01){}
-	
-	// Check that the write enable latch has been cleared
-	while (flash_readStatusReg(INST_READ_STATREG_1) & 0x02) {_flash_writeDIS();}
+	// Wait for write to finish, check that the write enable latch has been cleared
+	return flash_waitReady(FLASH_TIMEOUT_CHIP_ERASE);
 }
 
 /* individual 4 KB sector erase, 32 KB half block sector, 64 KB block sector erase */		
@@ -301,6 +332,8 @@ int flash_erase(uint32_t address, size_t size){
   data[3] = (address & 0x0000FF) >> 0;
 	
   _flash_writeEN();
+  if(flash_poll(SR1_WEL, SR1_WEL, FLASH_TIMEOUT_WEL) != 0)
+    return -1;
   flash_Select();
   flash_WP_Disable();
 	
@@ -309,11 +342,9 @@ int flash_erase(uint32_t address, size_t size){
   flash_WP_Enable();
   flash_Deselect();
 	
-  // Wait for write to finish
-  while (flash_readStatusReg(INST_READ_STATREG_1) & 0x01){}
-	
-  // Check that the write enable latch has been cleared
-  while (flash_readStatusReg(INST_READ_STATREG_1) & 0x02) {_flash_writeDIS();}
+  // Wait for erase to finish, check that the write enable latch has been cleared
+  if(flash_waitReady(FLASH_TIMEOUT_ERASE) != 0)
+    return -1;
 
   return size;
 }

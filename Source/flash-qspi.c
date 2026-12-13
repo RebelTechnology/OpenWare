@@ -233,7 +233,8 @@ int qspi_erase_block(uint32_t address, size_t size){
       return -1;
     address += QSPI_ERASE_BLOCK_SIZE;
     remain -= QSPI_ERASE_BLOCK_SIZE;
-    qspi_wait(0, QSPI_SR_WIP);
+    if(qspi_wait(0, QSPI_SR_WIP) != 0)
+      return -1;
   }
   return 0;
 }

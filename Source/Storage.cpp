@@ -300,8 +300,9 @@ Resource* Storage::getFreeResource(uint32_t flags){
   return NULL;
 }
 
-// erase entire FLASH memory
-void Storage::erase(uint32_t flags){
+// erase entire FLASH memory; returns false, after reporting it, if a NOR flash erase failed
+bool Storage::erase(uint32_t flags){
+  bool status = true;
 #ifdef USE_FLASH
   // tbd: keep system resources
   if(flags & RESOURCE_MEMORY_MAPPED){
@@ -316,7 +317,11 @@ void Storage::erase(uint32_t flags){
     uint32_t endaddress = findFirstFreePage(0, EXTERNAL_STORAGE_SIZE, blocksize);
     for(uint32_t address=0; address < endaddress; address += blocksize){
       setProgress(address*4095LL/endaddress, "Erasing");
-      flash_erase(address, blocksize); // 450 to 1150 mS each
+      if(flash_erase(address, blocksize) < 0){ // 450 to 1150 mS each
+	error(FLASH_ERROR, "Erase failed");
+	status = false;
+	break;
+      }
       device_watchdog_tickle();
 #ifndef USE_BOOTLOADER_MODE
       vTaskDelay(2);
@@ -326,12 +331,13 @@ void Storage::erase(uint32_t flags){
   }
 #endif
   index();
+  return status;
 }
 
 /*
  * Rewrite the valid resources with the given flags without the erased ones in
  * between, staging them in buffer. Returns false, without changing storage, if
- * buffer can't hold them all.
+ * buffer can't hold them all, and false if the erase failed (reported).
  */
 bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
   uint8_t* ptr = (uint8_t*)buffer;
@@ -352,7 +358,8 @@ bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
       offset += total;
     }
   }
-  erase(flags);
+  if(!erase(flags))
+    return false; // don't write back over flash that isn't erased
   // write back to the storage that erase() erased
 #ifdef USE_FLASH
   if(flags & RESOURCE_MEMORY_MAPPED){
@@ -363,7 +370,8 @@ bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
 #endif
   {
 #ifdef USE_NOR_FLASH
-    flash_write(0, (uint8_t*)buffer, offset);
+    if(flash_write(0, (uint8_t*)buffer, offset) != 0)
+      error(FLASH_ERROR, "Write failed");
 #endif
   }
   index();
