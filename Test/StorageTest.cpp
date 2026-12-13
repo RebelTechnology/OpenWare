@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <string>
 #include <vector>
 #include <random>
@@ -46,7 +47,23 @@ char* test_extram_size = (char*)EXTRAM_SIZE;
 char* test_patchram = NULL;
 char* test_patchram_size = NULL;
 SPI_HandleTypeDef hspi1;
+#ifdef NO_INTERNAL_FLASH
 char _FLASH_STORAGE_BEGIN, _FLASH_STORAGE_END; // no internal flash storage
+#else
+// internal flash storage, all erased: these tests store NOR resources only,
+// so the eeprom functions (which take 32-bit addresses) are never called
+static std::vector<char> internal(16*1024, (char)0xff);
+char* test_flash_begin = internal.data();
+char* test_flash_end = internal.data() + internal.size();
+extern "C" {
+  void eeprom_lock(){}
+  void eeprom_unlock(){}
+  int eeprom_wait(){ return 0; }
+  int eeprom_write_block(uint32_t, void*, uint32_t){ abort(); }
+  int eeprom_write_word(uint32_t, uint32_t){ abort(); }
+  int eeprom_erase(uint32_t, uint32_t){ abort(); }
+}
+#endif
 
 static std::vector<std::string> errors;
 extern "C" void error(int8_t, const char* reason){ errors.push_back(reason); }
@@ -125,7 +142,8 @@ static void namePadding(){
     CHECK(header.name[i] == 0);
 }
 
-// #99: the index holds MAX_RESOURCE_HEADERS-1 resources and its free entry
+// #99: the NOR index holds MAX_SPI_FLASH_HEADERS-1 resources and its free entry,
+// also on boards with internal flash storage, whose entries come first
 static void indexFull(){
   reset();
   size_t n = 0;
@@ -135,7 +153,7 @@ static void indexFull(){
     if(store(name, makeData(100, n)) == 0)
       break;
   }
-  CHECK(n == MAX_RESOURCE_HEADERS - 1);
+  CHECK(n == MAX_SPI_FLASH_HEADERS - 1);
   CHECK(reported("Too many resources"));
   CHECK(storage.getNumberOfResources() <= MAX_RESOURCE_HEADERS);
   CHECK(matches("r0", makeData(100, 0)));
@@ -316,6 +334,7 @@ static void inMemoryHeaders(){
 
 // #152: without internal flash a memory-mapped flag is ignored, and a defrag
 // writes back to the NOR flash it erased
+#ifdef NO_INTERNAL_FLASH
 static void memoryMappedWithoutInternalFlash(){
   reset();
   auto patch = makeData(100, 14);
@@ -340,6 +359,7 @@ static void memoryMappedWithoutInternalFlash(){
   CHECK(matches("patch", patch));
   CHECK(countValid() == 1);
 }
+#endif
 
 // #167: a stored name without a NUL in its field, and names of 16 or more characters
 static void unterminatedName(){
@@ -402,9 +422,17 @@ int main(){
   defrag();
   writeWithDefrag();
   inMemoryHeaders();
+#ifdef NO_INTERNAL_FLASH
   memoryMappedWithoutInternalFlash();
+#endif
   flashFailures();
   unterminatedName();
-  printf("StorageTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
+  printf("%s: %s (%d failures)\n",
+#ifdef NO_INTERNAL_FLASH
+         "StorageTest",
+#else
+         "StorageInternalTest",
+#endif
+         failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }
