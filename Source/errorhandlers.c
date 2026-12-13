@@ -1,6 +1,7 @@
 #include "errorhandlers.h"
 #include "device.h"
 #include "Owl.h"
+#include <string.h>
 
 #ifdef DEBUG
 #include <stdio.h>
@@ -39,6 +40,34 @@ void setErrorMessage(int8_t err, const char* msg){
     errorcode = err;
     errormsg = msg;
   }
+}
+
+/* configASSERT() hook, from FreeRTOSConfig.h: any context, including ISRs.
+ * Masks all interrupts, reports "Assert <file>:<line>" through error() (error
+ * status and message, and a red status LED on devices that have one), then
+ * halts until the watchdog resets the device. */
+void vAssertCalled(const char* file, int line){
+  __disable_irq();
+  static char msg[32];
+  char digits[12];
+  char* d = digits + sizeof(digits);
+  *--d = '\0';
+  do{
+    *--d = '0' + line % 10;
+    line /= 10;
+  }while(line > 0 && d > digits);
+  const char* name = strrchr(file, '/');
+  name = name ? name+1 : file;
+  strlcpy(msg, "Assert ", sizeof(msg));
+  strlcat(msg, name, sizeof(msg));
+  strlcat(msg, ":", sizeof(msg));
+  strlcat(msg, d, sizeof(msg));
+  setErrorStatus(NO_ERROR); // report this one, not an earlier error
+  error(RUNTIME_ERROR, msg);
+#ifdef DEBUG
+  __asm__("BKPT");
+#endif
+  for(;;);
 }
 
 /* exception handlers - so we know what's failing */
