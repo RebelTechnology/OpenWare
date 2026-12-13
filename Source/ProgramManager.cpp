@@ -268,6 +268,19 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 #endif /* USE_USBD_AUDIO */
 }
 
+/* Called from the audio task to stop itself. The manager task deletes it by
+   handle: the task must not delete itself, because the idle task finishes
+   that later, and a new audio task may be started in the same static TCB
+   and stack before it does. */
+static void stopAudioTask(){
+  program.exitProgram(false);
+  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
+  // only gets to stop this task once it blocks. Spinning here starved every
+  // task until the watchdog reset the board into the bootloader.
+  for(;;)
+    vTaskDelay(portMAX_DELAY);
+}
+
 /* called by the program when an error or anomaly has occured */
 void onProgramStatus(ProgramVectorAudioStatus status){
   // static: error() keeps the pointer, and this task's stack goes with it
@@ -275,12 +288,7 @@ void onProgramStatus(ProgramVectorAudioStatus status){
   msg[4] = '0'+(status/10);
   msg[5] = '0'+(status%10);
   error(PROGRAM_ERROR, msg);
-  program.exitProgram(false);
-  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
-  // only gets to stop this task once it blocks. Spinning here starved every
-  // task until the watchdog reset the board into the bootloader.
-  for(;;)
-    vTaskDelay(portMAX_DELAY);
+  stopAudioTask();
 }
 
 __weak int16_t getParameterValue(uint8_t pid){
@@ -629,8 +637,7 @@ void runAudioTask(void* p){
   if(def != NULL)
     def->run();  // run program (should not return)
   error(PROGRAM_ERROR, "Program error");
-  audioTask = NULL;
-  vTaskDelete(NULL);
+  stopAudioTask();
 }
 
 void bootstrap(){
@@ -896,8 +903,12 @@ extern "C" {
       utilityTask = NULL;
       program.setFlashWritePending(false);
     }
+    // The audio task is still scheduled: leave its handle set so that a
+    // new one isn't started in the same static TCB and stack, and have the
+    // manager delete it. This hook runs in the PendSV handler, where
+    // vTaskDelete() can't be called.
     if(pxTask == audioTask)
-      audioTask = NULL;
+      program.exitProgram(true);
     error(PROGRAM_ERROR, "stack overflow");
     if(pxTask == managerTask)
       program.startManager();
