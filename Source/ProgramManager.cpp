@@ -903,8 +903,12 @@ extern "C" {
       utilityTask = NULL;
       program.setFlashWritePending(false);
     }
+    // The audio task is still scheduled: leave its handle set so that a
+    // new one isn't started in the same static TCB and stack, and have the
+    // manager delete it. This hook runs in the PendSV handler, where
+    // vTaskDelete() can't be called.
     if(pxTask == audioTask)
-      audioTask = NULL;
+      program.exitProgram(true);
     error(PROGRAM_ERROR, "stack overflow");
     if(pxTask == managerTask)
       program.startManager();
