@@ -4,7 +4,7 @@
 #include "errorhandlers.h"
 #include "SerialBuffer.hpp"
 
-#if defined USE_UART_MIDI_TX || defined USE_UART_RX
+#if defined USE_UART_MIDI_TX || defined USE_UART_MIDI_RX
 #include "uart_midi.h"
 extern UART_HandleTypeDef UART_MIDI_HANDLE;
 extern SerialBuffer<UART_MIDI_RX_BUFFER_SIZE> uart_rx_buf;
@@ -69,7 +69,18 @@ extern "C" {
   void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart){
 #ifdef USE_UART_MIDI_RX
     if (huart == &UART_MIDI_HANDLE) {
+      // In DMA mode the HAL treats any receive error (framing, noise,
+      // parity) as blocking: it has aborted the receive DMA and set RxState
+      // back to ready. Restart reception, else serial MIDI input stops for
+      // good after one bad byte, e.g. when a cable is plugged in.
+#ifdef UART_CLEAR_FEF // F7, H7: clear the error flags, drop a stale byte
+      __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_PEF | UART_CLEAR_FEF | UART_CLEAR_NEF | UART_CLEAR_OREF);
+      __HAL_UART_SEND_REQ(huart, UART_RXDATA_FLUSH_REQUEST);
+#else // F4: reading SR then DR clears them
+      __HAL_UART_CLEAR_PEFLAG(huart);
+#endif
       uart_rx_buf.reset();
+      initiateUartRead();
 #ifndef DEBUG
       return;
 #endif

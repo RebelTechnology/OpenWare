@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <random>
+#include <unistd.h>
 #include "Storage.h"
 #include "ResourceHeader.h"
 #include "crc32.h"
@@ -277,7 +278,70 @@ static void writeWithDefrag(){
   CHECK(matches("big.bin", makeData(big, 105)));
 }
 
+// #151: an in-memory flag in flash is corrupt, its size can't wrap the walk
+static void inMemoryHeaders(){
+  // an erased header steps to an in-memory one whose size wraps back to 0
+  reset();
+  writeCorruptHeader(0, RESOURCE_ERASED_MAGIC, 0, RESOURCE_PORT_MAPPED);
+  writeCorruptHeader(0x100, RESOURCE_ERASED_MAGIC, 0xfffffee0, RESOURCE_IN_MEMORY|RESOURCE_PORT_MAPPED);
+  errors.clear();
+  storage.index(); // used to loop forever
+  CHECK(reported("Invalid resource"));
+  CHECK(storage.getNumberOfResources() <= MAX_RESOURCE_HEADERS);
+  // the same with a valid resource at 0: indexed once, not until the index is full
+  reset();
+  auto a = makeData(10, 12);
+  CHECK(store("a.bin", a) > 0);
+  writeCorruptHeader(0x100, RESOURCE_ERASED_MAGIC, 0xfffffee0, RESOURCE_IN_MEMORY|RESOURCE_PORT_MAPPED);
+  errors.clear();
+  storage.index();
+  CHECK(!reported("Too many resources"));
+  CHECK(countValid() == 1);
+  CHECK(matches("a.bin", a));
+  // an erased header with all flags set and a size that steps past the end
+  reset();
+  const uint8_t bytes[] = {0x00, 0x00, 0xda, 0xda, 0xb7};
+  flash_write(0, bytes, sizeof(bytes));
+  storage.index();
+  // the corrupt header is skipped: free space starts at the next page
+  CHECK(storage.getFreeSize(RESOURCE_PORT_MAPPED) == EXTERNAL_STORAGE_SIZE - 0x100);
+  auto b = makeData(3, 13);
+  CHECK(store("b", b) > 0);
+  CHECK(matches("b", b));
+  storage.index(); // from flash again
+  CHECK(matches("b", b));
+  CHECK(nor[0] == 0x00 && nor[4] == 0xb7); // header at 0 not overwritten
+}
+
+// #152: without internal flash a memory-mapped flag is ignored, and a defrag
+// writes back to the NOR flash it erased
+static void memoryMappedWithoutInternalFlash(){
+  reset();
+  auto patch = makeData(100, 14);
+  CHECK(store("patch", patch, RESOURCE_PORT_MAPPED|RESOURCE_USER_PATCH|1) > 0);
+  // an erased resource fills the rest but 512 bytes
+  writeCorruptHeader(0x100, RESOURCE_ERASED_MAGIC, EXTERNAL_STORAGE_SIZE - 0x100 - 512 - sizeof(ResourceHeader), RESOURCE_PORT_MAPPED);
+  storage.index();
+  CHECK(storage.getFreeSize(RESOURCE_PORT_MAPPED) == 512);
+  auto c = makeData(1000, 15);
+  errors.clear();
+  CHECK(store("c.bin", c, RESOURCE_PORT_MAPPED|RESOURCE_MEMORY_MAPPED|2) > 0);
+  CHECK(errors.empty());
+  CHECK(matches("patch", patch));
+  CHECK(matches("c.bin", c));
+  storage.init(); // from flash again
+  CHECK(matches("patch", patch));
+  CHECK(matches("c.bin", c));
+  // a defrag with both flags writes back to the NOR flash
+  CHECK(storage.eraseResource("c.bin"));
+  std::vector<char> buffer(storage.getUsedSize(RESOURCE_PORT_MAPPED|RESOURCE_MEMORY_MAPPED));
+  CHECK(storage.defrag(buffer.data(), buffer.size(), RESOURCE_PORT_MAPPED|RESOURCE_MEMORY_MAPPED));
+  CHECK(matches("patch", patch));
+  CHECK(countValid() == 1);
+}
+
 int main(){
+  alarm(60); // a test that loops forever fails
   writeAndRead();
   namePadding();
   indexFull();
@@ -285,6 +349,8 @@ int main(){
   fuzzIndex();
   defrag();
   writeWithDefrag();
+  inMemoryHeaders();
+  memoryMappedWithoutInternalFlash();
   printf("StorageTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }

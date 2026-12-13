@@ -11,6 +11,7 @@
 #include "BootloaderStorage.h"
 #include "VersionToken.h"
 #include "message.h"
+#include "PatchMemory.h"
 #ifdef USE_CODEC
 #include "Codec.h"
 #endif
@@ -207,6 +208,17 @@ PatchDefinition* getPatchDefinition(){
   return registry.getPatchDefinition();
 }
 
+// true while the patch processes a block, from its return from programReady
+// until it calls programReady again
+static volatile bool audioBusy = false;
+static volatile uint32_t audioOverruns = 0;
+// consecutive blocks the patch has missed
+static uint32_t audioBusyBlocks = 0;
+// A patch that misses every block never lets the audio task block, so the
+// lower priority tasks, including the one that feeds the watchdog, starve.
+// Stop it well before the watchdog resets the board into the bootloader.
+#define AUDIO_STALL_MS 1000
+
 void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
   ProgramVector* pv = getProgramVector();  
   pv->audio_input = rx;
@@ -215,20 +227,60 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 
   if(audioTask != NULL){
     BaseType_t yield = pdFALSE;
+    // the patch is still on the previous block: this one is missed
+    if(audioBusy){
+      audioOverruns++;
+      if(++audioBusyBlocks == AUDIO_STALL_MS*(AUDIO_SAMPLINGRATE/1000)/size){
+	error(PROGRAM_ERROR, "Patch overrun");
+	program.exitProgram(true);
+	// switch to the manager even if it was already ready to run: the
+	// scheduler is cooperative, and the patch won't yield
+	yield = pdTRUE;
+      }
+    }else{
+      audioBusyBlocks = 0;
+    }
     // wake up audio task
     vTaskNotifyGiveFromISR(audioTask, &yield);
     portYIELD_FROM_ISR(yield);
   }
+#ifdef USE_USBD_AUDIO
+  else{
+    // No patch: keep the USB audio streams moving, as a patch that outputs
+    // silence would, so that USB recording doesn't run dry and playback
+    // doesn't fill up.
+    size_t len = size*AUDIO_CHANNELS;
+#if defined USE_USBD_AUDIO_RX && defined USE_USBD_AUDIO_RX_PRE_FX
+    usbd_rx_convert(tx, len); // dropped: there is no patch input to feed
+#endif
+    memset(tx, 0, len*sizeof(int32_t));
+#ifdef USE_USBD_AUDIO_TX
+#ifdef USE_USBD_AUDIO_TX_PRE_FX
+    usbd_tx_convert(rx, len);
+#else
+    usbd_tx_convert(tx, len);
+#endif
+#endif
+#if defined USE_USBD_AUDIO_RX && !defined USE_USBD_AUDIO_RX_PRE_FX
+    usbd_rx_convert(tx, len);
+#endif
+  }
+#endif /* USE_USBD_AUDIO */
 }
 
 /* called by the program when an error or anomaly has occured */
 void onProgramStatus(ProgramVectorAudioStatus status){
-  program.exitProgram(false);
-  char msg[] = "Err xx";
+  // static: error() keeps the pointer, and this task's stack goes with it
+  static char msg[] = "Err xx";
   msg[4] = '0'+(status/10);
   msg[5] = '0'+(status%10);
   error(PROGRAM_ERROR, msg);
-  for(;;);
+  program.exitProgram(false);
+  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
+  // only gets to stop this task once it blocks. Spinning here starved every
+  // task until the watchdog reset the board into the bootloader.
+  for(;;)
+    vTaskDelay(portMAX_DELAY);
 }
 
 __weak int16_t getParameterValue(uint8_t pid){
@@ -286,8 +338,10 @@ void onProgramReady(){
 #ifdef DEBUG_DWT
   pv->cycles_per_block = DWT->CYCCNT;
 #endif
+  audioBusy = false;
   /* Block indefinitely (released by audioCallback) */
   ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+  audioBusy = true;
 #ifdef DEBUG_DWT
   DWT->CYCCNT = 0;
 #endif
@@ -393,9 +447,9 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
 #ifdef PROGRAM_VECTOR_V13
   extern uint8_t _PATCHRAM, _PATCHRAM_END;
   uint8_t* end = (uint8_t*)def->getStackBase(); // program end
-  uint32_t remain = &_PATCHRAM_END - end; // space left (don't use patch declared stack size)
-  if(end < &_PATCHRAM || end+remain > &_PATCHRAM_END) // sanity check
-    remain = 0; // prevent errors if program stack is not linked to PATCHRAM
+  // space left (don't use patch declared stack size), or 0 if the program
+  // stack is not linked to PATCHRAM
+  uint32_t remain = getRemainingMemory(end, &_PATCHRAM, &_PATCHRAM_END);
 #ifdef USE_PLUS_RAM
   extern uint8_t _PLUSRAM, _PLUSRAM_END, _PLUSRAM_SIZE, _PATCHRAM_SIZE;
   uint8_t* plusend = (uint8_t*)&_PLUSRAM;
@@ -404,7 +458,7 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
     end = (uint8_t*)&_PATCHRAM;
     remain = (uint32_t)&_PATCHRAM_SIZE; // use all of PATCHRAM for heap
     plusend = (uint8_t*)def->getStackBase();
-    plusremain = &_PLUSRAM_END - plusend;
+    plusremain = getRemainingMemory(plusend, &_PLUSRAM, &_PLUSRAM_END);
   }
 #endif
   static MemorySegment heapSegments[5] = {};
@@ -486,6 +540,7 @@ void programFlashTask(void* p){
       program.loadProgram(index);
     }
   }
+  program.setFlashWritePending(false); // done reading the source
   program.resetProgram(false);
   owl.setOperationMode(RUN_MODE); // in case no program available
   utilityTask = NULL;
@@ -638,16 +693,20 @@ void runManagerTask(void* p){
 	owl.setMessageCallback(NULL);
 	vTaskDelete(audioTask);
 	audioTask = NULL;
+	audioBusy = false;
 #ifdef USE_CODEC
 	codec.clear();
 #endif
       }
     }
     if(ulNotifiedValue & PROGRAM_FLASH_NOTIFICATION){ // program flash
-      if(utilityTask != NULL)
+      if(utilityTask != NULL){
         error(PROGRAM_ERROR, "Utility task already running");
-      else
-	xTaskCreate(programFlashTask, "Flash Write", UTILITY_TASK_STACK_SIZE, NULL, FLASH_TASK_PRIORITY, &utilityTask);
+	program.setFlashWritePending(false);
+      }else if(xTaskCreate(programFlashTask, "Flash Write", UTILITY_TASK_STACK_SIZE, NULL, FLASH_TASK_PRIORITY, &utilityTask) != pdPASS){
+        error(PROGRAM_ERROR, "Failed to start flash task");
+	program.setFlashWritePending(false);
+      }
     }else if(ulNotifiedValue & ERASE_FLASH_NOTIFICATION){ // erase flash
       if(utilityTask != NULL)
         error(PROGRAM_ERROR, "Utility task already running");
@@ -662,6 +721,9 @@ void runManagerTask(void* p){
     }
     if(ulNotifiedValue & START_PROGRAM_NOTIFICATION){ // start
       if(audioTask == NULL && getPatchDefinition()->isValid()){
+	audioBusy = false;
+	audioOverruns = 0;
+	audioBusyBlocks = 0;
 	audioTask = xTaskCreateStatic(runAudioTask, "Audio", PROGRAMSTACK_SIZE/sizeof(portSTACK_TYPE),
 				      NULL, AUDIO_TASK_PRIORITY, (StackType_t*)PROGRAMSTACK, &audioTaskBuffer);
       }
@@ -800,6 +862,10 @@ uint32_t ProgramManager::getCyclesPerBlock(){
   return getProgramVector()->cycles_per_block;  
 }
 
+uint32_t ProgramManager::getAudioOverruns(){
+  return audioOverruns;
+}
+
 uint32_t ProgramManager::getHeapMemoryUsed(){
   return getProgramVector()->heap_bytes_used;
 }
@@ -826,8 +892,10 @@ extern "C" {
        configCHECK_FOR_STACK_OVERFLOW is defined to 1 or 2.  This hook
        function is called from PendSV ISR if a stack overflow is detected. */
     // vTaskDelete(pxTask); // seems to just get stuck
-    if(pxTask == utilityTask)
+    if(pxTask == utilityTask){
       utilityTask = NULL;
+      program.setFlashWritePending(false);
+    }
     if(pxTask == audioTask)
       audioTask = NULL;
     error(PROGRAM_ERROR, "stack overflow");
@@ -847,6 +915,7 @@ void ProgramManager::eraseFromFlash(uint8_t sector){
 }
 
 void ProgramManager::saveToFlash(uint8_t sector, void* address, uint32_t length){
+  flashWritePending = true;
   flashSectorToWrite = sector;
   flashAddressToWrite = address;
   flashSizeToWrite = length;

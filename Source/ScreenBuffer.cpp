@@ -4,6 +4,9 @@
 #include "font.c"
 #include "message.h"
 
+// font.c holds one 5-byte glyph per character, from 0
+#define FONT_GLYPHS (sizeof(font)/5)
+
 #define swap(a, b) { int16_t t = a; a = b; b = t; }
 #ifndef min
 #define min(a,b) ((a)<(b)?(a):(b))
@@ -194,6 +197,8 @@ void ScreenBuffer::setTextWrap(bool w) {
 // Draw a character
 void ScreenBuffer::drawChar(uint16_t x, uint16_t y, unsigned char ch,
                             Colour c, Colour bg, uint8_t size) {
+  if(ch >= FONT_GLYPHS)
+    return; // no glyph: draw nothing
   // if((x >= width)            || // Clip right
   //    (y >= height)           || // Clip bottom
   //    ((x + 6 * size - 1) < 0) || // Clip left
@@ -228,6 +233,8 @@ void ScreenBuffer::drawChar(uint16_t x, uint16_t y, unsigned char ch,
 // Draw a character rotated 90 degrees
 void ScreenBuffer::drawRotatedChar(uint16_t x, uint16_t y, unsigned char ch,
                                    Colour c, Colour bg, uint8_t size) {
+  if(ch >= FONT_GLYPHS)
+    return; // no glyph: draw nothing
   // if((x >= width)            || // Clip right
   //    (y >= height)           || // Clip bottom
   //    ((x + 8 * size - 1) < 0) || // Clip left
