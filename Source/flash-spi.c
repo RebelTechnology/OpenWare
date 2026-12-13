@@ -65,12 +65,48 @@ static int flash_BulkErase (void);
 static void _flash_writeEN (void);
 static void _flash_writeDIS (void);
 
+/* Deadlines count DWT cycles, not HAL ticks: stores run in critical sections
+ * that mask the tick interrupt, and the bootloaders have no RTOS. The counter
+ * is 32 bits (about 9 s at 480 MHz) and the audio task zeroes it every block,
+ * so add up the per-poll deltas: after a wrap or a reset count from zero,
+ * missing at most one poll's time. */
+struct flash_timer {
+  uint32_t last;
+  uint32_t cycles;
+  uint32_t ms;
+};
+
+static void flash_timer_start(struct flash_timer* t){
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+#if __CORTEX_M == 7
+  DWT->LAR = 0xC5ACCE55; // enable debug access: required on M7
+#endif
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  t->last = DWT->CYCCNT;
+  t->cycles = 0;
+  t->ms = 0;
+}
+
+static uint32_t flash_timer_ms(struct flash_timer* t){
+  uint32_t now = DWT->CYCCNT;
+  t->cycles += now >= t->last ? now - t->last : now;
+  t->last = now;
+  uint32_t per_ms = SystemCoreClock/1000;
+  if(per_ms == 0)
+    per_ms = 1;
+  t->ms += t->cycles / per_ms;
+  t->cycles %= per_ms;
+  return t->ms;
+}
+
 /* Poll status register 1 until (status & mask) == match, refreshing the
- * watchdog. Returns 0, or -1 after timeout ms. */
+ * watchdog (a register write, safe in any context). Returns 0, or -1 after
+ * timeout ms. */
 static int flash_poll(uint8_t mask, uint8_t match, uint32_t timeout){
-  uint32_t start = HAL_GetTick();
+  struct flash_timer t;
+  flash_timer_start(&t);
   while((flash_readStatusReg(INST_READ_STATREG_1) & mask) != match){
-    if(HAL_GetTick() - start > timeout)
+    if(flash_timer_ms(&t) > timeout)
       return -1;
     device_watchdog_tickle();
   }
@@ -81,9 +117,10 @@ static int flash_poll(uint8_t mask, uint8_t match, uint32_t timeout){
  * latch is cleared. Returns 0, or -1 on timeout. */
 static int flash_waitReady(uint32_t timeout){
   int ret = flash_poll(SR1_WIP, 0, timeout);
-  uint32_t start = HAL_GetTick();
+  struct flash_timer t;
+  flash_timer_start(&t);
   while(flash_readStatusReg(INST_READ_STATREG_1) & SR1_WEL){
-    if(HAL_GetTick() - start > FLASH_TIMEOUT_WEL)
+    if(flash_timer_ms(&t) > FLASH_TIMEOUT_WEL)
       return -1;
     _flash_writeDIS();
   }
