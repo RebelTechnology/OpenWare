@@ -341,6 +341,25 @@ static void memoryMappedWithoutInternalFlash(){
   CHECK(countValid() == 1);
 }
 
+// #167: a stored name without a NUL in its field, and names of 16 or more characters
+static void unterminatedName(){
+  reset();
+  auto a = makeData(10, 19), b = makeData(10, 20);
+  CHECK(store("a.bin", a) > 0);
+  ResourceHeader h;
+  storage.writeResourceHeader(&h, "x", 10, 0x12345600, RESOURCE_PORT_MAPPED);
+  memcpy(h.name, "abcdefghijklmnop", sizeof(h.name)); // no NUL; the checksum's first byte is 0
+  flash_write(0x100, (uint8_t*)&h, sizeof(h));
+  storage.index();
+  CHECK(countValid() == 2);
+  CHECK(storage.getResourceByName("abcdefghijklmnop") == NULL);
+  CHECK(storage.getResourceByName("abcdefghijklmnopq") == NULL);
+  CHECK(storage.getResourceByName("abcdefghijklmno") == NULL);
+  CHECK(matches("a.bin", a));
+  CHECK(store("abcdefghijklmno", b) > 0); // 15 characters, the longest name stored
+  CHECK(matches("abcdefghijklmno", b));
+}
+
 // #168: a flash write or erase that fails (a poll timed out) is reported, and a
 // defrag doesn't write back over flash it couldn't erase
 static void flashFailures(){
@@ -385,6 +404,7 @@ int main(){
   inMemoryHeaders();
   memoryMappedWithoutInternalFlash();
   flashFailures();
+  unterminatedName();
   printf("StorageTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }

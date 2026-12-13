@@ -264,12 +264,17 @@ bool Storage::eraseResource(Resource* resource){
 }
 
 /**
- * Get patch or resource with the given name
+ * Get patch or resource with the given name. A stored name need not end in a
+ * NUL within its field, so compare at most the field; a name as long as the
+ * field or longer matches nothing.
  */
 Resource* Storage::getResourceByName(const char* name){
+  const size_t len = sizeof(ResourceHeader::name);
+  if(strnlen(name, len) == len)
+    return NULL;
   for(size_t i=0; i<resource_count; ++i){
     if(resources[i].isValid()
-       && strcmp(name, resources[i].getName()) == 0)
+       && strncmp(name, resources[i].getName(), len) == 0)
       return &resources[i];
   }
   return NULL;
