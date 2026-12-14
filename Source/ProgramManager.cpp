@@ -219,6 +219,36 @@ static uint32_t audioBusyBlocks = 0;
 // Stop it well before the watchdog resets the board into the bootloader.
 #define AUDIO_STALL_MS 1000
 
+/* Report a program error and have the manager task stop the program.
+   Callable from any task or interrupt (isr true): an error found outside
+   the program task, e.g. an overrun or a failed malloc. */
+static void programError(int8_t code, const char* msg, bool isr){
+  error(code, msg); // error() keeps the pointer: msg must stay valid
+  program.exitProgram(isr);
+}
+
+/* Stop the program from the program task itself: ask the manager to stop
+   it, and wait there for the manager to delete the task by handle. The task
+   must not delete itself: the idle task finishes that later, and a new
+   program task may be started in the same static TCB and stack before it
+   does. */
+static void programExit() __attribute__((noreturn));
+static void programExit(){
+  program.exitProgram(false);
+  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
+  // only gets to stop this task once it blocks. Spinning here starved every
+  // task until the watchdog reset the board into the bootloader.
+  for(;;)
+    vTaskDelay(portMAX_DELAY);
+}
+
+/* Report a program error from the program task itself, and stop it */
+static void programErrorExit(int8_t code, const char* msg) __attribute__((noreturn));
+static void programErrorExit(int8_t code, const char* msg){
+  error(code, msg); // error() keeps the pointer: msg must stay valid
+  programExit();
+}
+
 void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
   ProgramVector* pv = getProgramVector();  
   pv->audio_input = rx;
@@ -231,8 +261,7 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
     if(audioBusy){
       audioOverruns++;
       if(++audioBusyBlocks == AUDIO_STALL_MS*(AUDIO_SAMPLINGRATE/1000)/size){
-	error(PROGRAM_ERROR, "Patch overrun");
-	program.exitProgram(true);
+	programError(PROGRAM_ERROR, "Patch overrun", true);
 	// switch to the manager even if it was already ready to run: the
 	// scheduler is cooperative, and the patch won't yield
 	yield = pdTRUE;
@@ -268,28 +297,71 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 #endif /* USE_USBD_AUDIO */
 }
 
-/* Called from the audio task to stop itself. The manager task deletes it by
-   handle: the task must not delete itself, because the idle task finishes
-   that later, and a new audio task may be started in the same static TCB
-   and stack before it does. */
-static void stopAudioTask(){
-  program.exitProgram(false);
-  // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
-  // only gets to stop this task once it blocks. Spinning here starved every
-  // task until the watchdog reset the board into the bootloader.
-  for(;;)
-    vTaskDelay(portMAX_DELAY);
+/* Called by the patch, in the program task, when it stops. AUDIO_EXIT_STATUS
+   is a clean exit: no error. On AUDIO_ERROR_STATUS the patch has put its
+   reason in the program vector message (OwlProgram's error() and
+   assert_failed(), e.g. "Out of memory"): report that, or else the status. */
+void onProgramStatus(ProgramVectorAudioStatus status){
+  if(status == AUDIO_EXIT_STATUS)
+    programExit();
+  // static: error() keeps the pointer. A copy, because the patch's message
+  // is in patch memory, which the next patch reuses.
+  static char msg[64];
+  ProgramVector* pv = getProgramVector();
+  if(status == AUDIO_ERROR_STATUS && pv->message != NULL && pv->message[0] != '\0'){
+    strncpy(msg, pv->message, sizeof(msg)-1);
+    msg[sizeof(msg)-1] = '\0';
+  }else{
+    stpcpy(stpcpy(msg, "Err "), msg_itoa(status, 10));
+  }
+  programErrorExit(PROGRAM_ERROR, msg);
 }
 
-/* called by the program when an error or anomaly has occured */
-void onProgramStatus(ProgramVectorAudioStatus status){
-  // static: error() keeps the pointer, and this task's stack goes with it
-  static char msg[] = "Err xx";
-  msg[4] = '0'+(status/10);
-  msg[5] = '0'+(status%10);
-  error(PROGRAM_ERROR, msg);
-  stopAudioTask();
+#ifdef STM32H7xx
+extern "C" {
+  extern volatile int8_t fault_code;
+  extern volatile uint32_t fault_address;
+  extern volatile uint32_t fault_pc;
+  extern volatile uint8_t fault_address_valid;
+
+  /* true if sp is on the program task stack: used by the fault handler */
+  int isProgramStack(const uint32_t* sp){
+    const uint8_t* p = (const uint8_t*)sp;
+    return audioTask != NULL && p >= PROGRAMSTACK &&
+      p + 8*sizeof(uint32_t) <= PROGRAMSTACK + sizeof(PROGRAMSTACK);
+  }
+
+  static char* fault_hex(char* p, uint32_t value){
+    *p++ = '0';
+    *p++ = 'x';
+    int shift = 28;
+    while(shift > 0 && (value >> shift) == 0)
+      shift -= 4;
+    for(; shift >= 0; shift -= 4)
+      *p++ = "0123456789abcdef"[(value >> shift) & 0xf];
+    return p;
+  }
+
+  /* The fault handler returns here, in the program task, when the patch
+     faults, e.g. on a NULL pointer access. Reports the fault, e.g.
+     "Mem fault 0x4 pc 0x2000c1a4", and stops the patch. */
+  void programFault(void){
+    // static: error() keeps the pointer
+    static char msg[40];
+    char* p = stpcpy(msg, fault_code == MEM_ERROR ? "Mem" :
+		     fault_code == BUS_ERROR ? "Bus" : "Usage");
+    p = stpcpy(p, " fault ");
+    if(fault_address_valid){
+      p = fault_hex(p, fault_address);
+      *p++ = ' ';
+    }
+    p = stpcpy(p, "pc ");
+    p = fault_hex(p, fault_pc);
+    *p = '\0';
+    programErrorExit(fault_code, msg);
+  }
 }
+#endif /* STM32H7xx */
 
 __weak int16_t getParameterValue(uint8_t pid){
   if(pid < NOF_PARAMETERS)
@@ -332,6 +404,12 @@ void setButtonValue(uint8_t ch, uint8_t value){
 #define USE_USBD_AUDIO_TX_POST_FX
 #endif
 
+#ifdef DEBUG_DWT
+// true once DWT->CYCCNT counts from the start of a block: the first
+// programReady call comes after the patch's setup, not after a block
+static bool audioBlockTimed = false;
+#endif
+
 /* called by the program when a block has been processed */
 void onProgramReady(){
   ProgramVector* pv = getProgramVector();
@@ -344,7 +422,8 @@ void onProgramReady(){
   usbd_rx_convert(pv->audio_output, pv->audio_blocksize*AUDIO_CHANNELS);
 #endif  
 #ifdef DEBUG_DWT
-  pv->cycles_per_block = DWT->CYCCNT;
+  if(audioBlockTimed)
+    pv->cycles_per_block = DWT->CYCCNT;
 #endif
   audioBusy = false;
   /* Block indefinitely (released by audioCallback) */
@@ -352,6 +431,7 @@ void onProgramReady(){
   audioBusy = true;
 #ifdef DEBUG_DWT
   DWT->CYCCNT = 0;
+  audioBlockTimed = true;
 #endif
   // push queued up MIDI messages through to patch
   midi_tx.transmit();
@@ -441,6 +521,9 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
   pv->registerPatch = onRegisterPatch;
   pv->registerPatchParameter = onRegisterPatchParameter;
   pv->cycles_per_block = 0;
+#ifdef DEBUG_DWT
+  audioBlockTimed = false;
+#endif
   pv->heap_bytes_used = 0;
   pv->programReady = onProgramReady;
   pv->programStatus = onProgramStatus;
@@ -636,8 +719,7 @@ void runAudioTask(void* p){
   taskEXIT_CRITICAL();  
   if(def != NULL)
     def->run();  // run program (should not return)
-  error(PROGRAM_ERROR, "Program error");
-  stopAudioTask();
+  programErrorExit(PROGRAM_ERROR, "Program error");
 }
 
 void bootstrap(){
@@ -887,8 +969,7 @@ bool ProgramManager::isProgramRunning(){
 
 extern "C" {
   void vApplicationMallocFailedHook(void) {
-    error(PROGRAM_ERROR, "malloc failed");
-    program.exitProgram(false);
+    programError(PROGRAM_ERROR, "malloc failed", false);
   }
   void vApplicationIdleHook(void) {
   }
@@ -908,8 +989,9 @@ extern "C" {
     // manager delete it. This hook runs in the PendSV handler, where
     // vTaskDelete() can't be called.
     if(pxTask == audioTask)
-      program.exitProgram(true);
-    error(PROGRAM_ERROR, "stack overflow");
+      programError(PROGRAM_ERROR, "stack overflow", true);
+    else
+      error(PROGRAM_ERROR, "stack overflow");
     if(pxTask == managerTask)
       program.startManager();
   }
