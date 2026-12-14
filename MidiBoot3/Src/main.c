@@ -62,6 +62,9 @@ static void MX_SPI1_Init(void);
 static void MX_SPI5_Init(void);
 static void MX_USB_OTG_FS_PCD_Init(void);
 /* USER CODE BEGIN PFP */
+#ifdef USE_SPI1_FLASH_PINS
+static void SPI1_Flash_MspInit(void);
+#endif
 /* Private function prototypes -----------------------------------------------*/
 
 void setup();
@@ -305,6 +308,9 @@ static void MX_SPI1_Init(void)
 {
 
   /* USER CODE BEGIN SPI1_Init 0 */
+#ifdef USE_SPI1_FLASH_PINS
+  SPI1_Flash_MspInit();
+#endif
 
   /* USER CODE END SPI1_Init 0 */
 
@@ -523,6 +529,45 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+#ifdef USE_SPI1_FLASH_PINS
+/* SPI1 clock and flash pins for Lich3 and Magus3 (see hardware.h). Runs
+ * before HAL_SPI_Init(&hspi1), in place of the SPI1 branch that
+ * HAL_SPI_MspInit would have if the CubeMX project had SPI1. Settings as in
+ * the Lich3 and Magus3 firmware; pin speed as Magus3 (Lich3 uses low). */
+static void SPI1_Flash_MspInit(void){
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
+  RCC_PeriphCLKInitTypeDef PeriphClkInitStruct = {0};
+  PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_SPI1;
+  PeriphClkInitStruct.Spi123ClockSelection = RCC_SPI123CLKSOURCE_PLL; /* pll1_q, 48MHz */
+  if(HAL_RCCEx_PeriphCLKConfig(&PeriphClkInitStruct) != HAL_OK)
+    Error_Handler();
+  __HAL_RCC_SPI1_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+
+  /* PA6 SPI1_MISO, PA7 SPI1_MOSI, PB3 SPI1_SCK */
+  GPIO_InitStruct.Pin = GPIO_PIN_6|GPIO_PIN_7;
+  GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  GPIO_InitStruct.Alternate = GPIO_AF5_SPI1;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+  GPIO_InitStruct.Pin = GPIO_PIN_3;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /* nCS and HOLD: MX_GPIO_Init configures them on GPIOF (Genius), so set up
+   * the Lich3/Magus3 pins here. Deselected and not held. WP (PB0) is set up
+   * by MX_GPIO_Init, whose port comes from the FLASH_WP_GPIO_Port macro. */
+  HAL_GPIO_WritePin(FLASH_nCS_GPIO_Port, FLASH_nCS_Pin|FLASH_HOLD_Pin, GPIO_PIN_SET);
+  GPIO_InitStruct.Pin = FLASH_nCS_Pin|FLASH_HOLD_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  GPIO_InitStruct.Alternate = 0;
+  HAL_GPIO_Init(FLASH_nCS_GPIO_Port, &GPIO_InitStruct);
+}
+#endif
 
 /* USER CODE END 4 */
 

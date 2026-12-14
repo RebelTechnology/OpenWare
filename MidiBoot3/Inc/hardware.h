@@ -48,3 +48,26 @@
 #else
   #error Invalid configuration
 #endif
+
+#if defined OWL_LICH || defined OWL_MAGUS
+  /* main.h is generated for Genius (flash on SPI5, PF6 nCS, PF10 HOLD, PC13 WP).
+   * Lich3 and Magus3 wire the flash to SPI1: PA6 MISO, PA7 MOSI, PB3 SCK (AF5),
+   * PC5 nCS, PC4 HOLD, PB0 WP. main.c sets up the SPI1 clock and these pins
+   * (SPI1_Flash_MspInit), because HAL_SPI_MspInit only knows SPI5.
+   * With these pins, the generated MX_GPIO_Init sets PF4 and PF5 as outputs
+   * (nCS and HOLD on its hard-coded GPIOF); they are FMC A4/A5 on both boards,
+   * and MX_FMC_Init switches them back before the SDRAM is used. */
+  #define USE_SPI1_FLASH_PINS
+  #undef FLASH_nCS_Pin
+  #undef FLASH_nCS_GPIO_Port
+  #undef FLASH_HOLD_Pin
+  #undef FLASH_HOLD_GPIO_Port
+  #undef FLASH_WP_Pin
+  #undef FLASH_WP_GPIO_Port
+  #define FLASH_nCS_Pin                GPIO_PIN_5
+  #define FLASH_nCS_GPIO_Port          GPIOC
+  #define FLASH_HOLD_Pin               GPIO_PIN_4
+  #define FLASH_HOLD_GPIO_Port         GPIOC
+  #define FLASH_WP_Pin                 GPIO_PIN_0
+  #define FLASH_WP_GPIO_Port           GPIOB
+#endif
