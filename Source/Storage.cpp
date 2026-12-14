@@ -31,8 +31,8 @@ static void* findBlankTail(void* begin, void* end, size_t align){
   uint32_t* p = (uint32_t*)end;
   while(p > (uint32_t*)begin && p[-1] == RESOURCE_FREE_MAGIC)
     p--;
-  uint32_t a = ((uint32_t)p + align-1) & ~(align-1);
-  if(a + sizeof(ResourceHeader) > (uint32_t)end)
+  uintptr_t a = ((uintptr_t)p + align-1) & ~(uintptr_t)(align-1);
+  if(a + sizeof(ResourceHeader) > (uintptr_t)end)
     return NULL;
   return (void*)a;
 }
@@ -245,9 +245,9 @@ bool Storage::eraseResource(Resource* resource){
 #ifdef STM32H743xx
     ResourceHeader copy = *header;
     copy.magic = RESOURCE_ERASED_MAGIC;
-    status = eeprom_write_block((uint32_t)header, &copy, sizeof(ResourceHeader)) == 0;
+    status = eeprom_write_block((uint32_t)(uintptr_t)header, &copy, sizeof(ResourceHeader)) == 0;
 #else
-    status = eeprom_write_word((uint32_t)header, RESOURCE_ERASED_MAGIC) == 0;
+    status = eeprom_write_word((uint32_t)(uintptr_t)header, RESOURCE_ERASED_MAGIC) == 0;
 #endif
     eeprom_lock();
 #endif
@@ -493,7 +493,7 @@ size_t Storage::writeResource(ResourceHeader* header){
 #ifdef USE_FLASH
     eeprom_unlock();
     eeprom_wait();
-    status = eeprom_write_block((uint32_t)dest->getHeader(), data, length);
+    status = eeprom_write_block((uint32_t)(uintptr_t)dest->getHeader(), data, length);
     eeprom_lock();
 #endif
   }else{
@@ -516,13 +516,17 @@ size_t Storage::writeResource(ResourceHeader* header){
 }
 
 bool Storage::isLastEntry(Resource* resource){
-  size_t pos = resource - resources;
-#ifdef USE_FLASH
-  if(pos == MAX_RESOURCE_HEADERS - MAX_SPI_FLASH_HEADERS - 1)
-    return true;
-#endif
+  // index() keeps one entry for the free space of each part: the last of
+  // resources[] reserved for internal flash, and the last of nor_index[].
+  // The NOR entries follow the internal ones in resources[], so tell the
+  // parts apart by the header, not by the position in resources[].
 #ifdef USE_NOR_FLASH
-  if(pos == MAX_RESOURCE_HEADERS - 1)
+  uintptr_t header = (uintptr_t)resource->getHeader();
+  if(header >= (uintptr_t)nor_index && header < (uintptr_t)(nor_index+MAX_SPI_FLASH_HEADERS))
+    return header == (uintptr_t)&nor_index[MAX_SPI_FLASH_HEADERS-1];
+#endif
+#ifdef USE_FLASH
+  if(resource - resources == MAX_RESOURCE_HEADERS - MAX_SPI_FLASH_HEADERS - 1)
     return true;
 #endif
   return false;
@@ -557,7 +561,7 @@ size_t Storage::getFreeSize(uint32_t flags){
   if(flags & RESOURCE_MEMORY_MAPPED){
     Resource* resource = getFreeResource(RESOURCE_MEMORY_MAPPED);
     if(resource)
-      total += INTERNAL_STORAGE_END - (uint32_t)resource->getHeader();
+      total += INTERNAL_STORAGE_END - (uintptr_t)resource->getHeader();
   }
 #endif
 #ifdef USE_NOR_FLASH

@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest MidiWriterTest
+TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest StorageInternalTest MidiWriterTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
@@ -52,6 +52,10 @@ $(BUILD)/SystemMidiReaderTest: SystemMidiReaderTest.cpp ../Source/MidiReader.cpp
 # stubs-nor/hardware.h stands in for a board with SPI NOR flash storage.
 $(BUILD)/StorageTest: StorageTest.cpp ../Source/Storage.cpp $(BUILD)/crc32.o $(wildcard stubs-nor/*.h) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs-nor $(filter %.cpp %.o,$^) -o $@
+
+# stubs-nor-int/hardware.h: the same tests on a board that also has internal flash storage.
+$(BUILD)/StorageInternalTest: StorageTest.cpp ../Source/Storage.cpp $(BUILD)/crc32.o $(wildcard stubs-nor-int/*.h) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs-nor-int $(filter %.cpp %.o,$^) -o $@
 
 # stubs-midi/hardware.h stands in for a board with USB and UART MIDI out.
 $(BUILD)/MidiWriterTest: MidiWriterTest.cpp ../Source/MidiWriter.cpp $(wildcard stubs-midi/*.h) | $(BUILD)
