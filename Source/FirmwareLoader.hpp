@@ -191,7 +191,9 @@ public:
     ProgramHeader* program = (ProgramHeader*)getData();
     const char* name = program->programName;
     size_t datasize = getDataSize();
-    if(slot > MAX_NUMBER_OF_PATCHES){
+    // Slot MAX_NUMBER_OF_PATCHES is not a patch slot: SEND, FLASH_ERASE and
+    // the resource names number the resources from it.
+    if(slot >= MAX_NUMBER_OF_PATCHES){
       setError("Invalid STORE slot");
     }else if(datasize < sizeof(ProgramHeader)){
       setError("Patch too small");

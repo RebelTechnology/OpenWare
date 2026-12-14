@@ -369,7 +369,9 @@ void MidiHandler::handleFirmwareSendCommand(uint8_t* data, uint16_t size){
 void MidiHandler::handleFirmwareStoreCommand(uint8_t* data, uint16_t size){
   if(loader.isReady() && size == 5){
     uint32_t slot = loader.decodeInt(data);
-    if(loader.setPatchSlot(slot))
+    if(slot < 1 || slot >= MAX_NUMBER_OF_PATCHES)
+      error(PROGRAM_ERROR, "Invalid STORE slot");
+    else if(loader.setPatchSlot(slot))
       program.saveToFlash(slot, loader.getResourceHeader(), loader.getDataSize());
   }else{
     error(PROGRAM_ERROR, "Invalid STORE command");
