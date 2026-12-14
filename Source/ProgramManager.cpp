@@ -227,18 +227,26 @@ static void programError(int8_t code, const char* msg, bool isr){
   program.exitProgram(isr);
 }
 
-/* Report a program error from the program task itself, and wait there for
-   the manager to delete the task by handle. The task must not delete
-   itself: the idle task finishes that later, and a new program task may be
-   started in the same static TCB and stack before it does. */
-static void programErrorExit(int8_t code, const char* msg) __attribute__((noreturn));
-static void programErrorExit(int8_t code, const char* msg){
-  programError(code, msg, false);
+/* Stop the program from the program task itself: ask the manager to stop
+   it, and wait there for the manager to delete the task by handle. The task
+   must not delete itself: the idle task finishes that later, and a new
+   program task may be started in the same static TCB and stack before it
+   does. */
+static void programExit() __attribute__((noreturn));
+static void programExit(){
+  program.exitProgram(false);
   // The scheduler is cooperative (configUSE_PREEMPTION 0): the manager task
   // only gets to stop this task once it blocks. Spinning here starved every
   // task until the watchdog reset the board into the bootloader.
   for(;;)
     vTaskDelay(portMAX_DELAY);
+}
+
+/* Report a program error from the program task itself, and stop it */
+static void programErrorExit(int8_t code, const char* msg) __attribute__((noreturn));
+static void programErrorExit(int8_t code, const char* msg){
+  error(code, msg); // error() keeps the pointer: msg must stay valid
+  programExit();
 }
 
 void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
@@ -289,11 +297,13 @@ void audioCallback(int32_t* rx, int32_t* tx, uint16_t size){
 #endif /* USE_USBD_AUDIO */
 }
 
-/* Called by the patch, in the program task, when it stops on an error. On
-   AUDIO_ERROR_STATUS the patch has put its reason in the program vector
-   message (OwlProgram's error() and assert_failed(), e.g. "Out of memory"):
-   report that, or else the status. */
+/* Called by the patch, in the program task, when it stops. AUDIO_EXIT_STATUS
+   is a clean exit: no error. On AUDIO_ERROR_STATUS the patch has put its
+   reason in the program vector message (OwlProgram's error() and
+   assert_failed(), e.g. "Out of memory"): report that, or else the status. */
 void onProgramStatus(ProgramVectorAudioStatus status){
+  if(status == AUDIO_EXIT_STATUS)
+    programExit();
   // static: error() keeps the pointer. A copy, because the patch's message
   // is in patch memory, which the next patch reuses.
   static char msg[64];
@@ -394,6 +404,12 @@ void setButtonValue(uint8_t ch, uint8_t value){
 #define USE_USBD_AUDIO_TX_POST_FX
 #endif
 
+#ifdef DEBUG_DWT
+// true once DWT->CYCCNT counts from the start of a block: the first
+// programReady call comes after the patch's setup, not after a block
+static bool audioBlockTimed = false;
+#endif
+
 /* called by the program when a block has been processed */
 void onProgramReady(){
   ProgramVector* pv = getProgramVector();
@@ -406,7 +422,8 @@ void onProgramReady(){
   usbd_rx_convert(pv->audio_output, pv->audio_blocksize*AUDIO_CHANNELS);
 #endif  
 #ifdef DEBUG_DWT
-  pv->cycles_per_block = DWT->CYCCNT;
+  if(audioBlockTimed)
+    pv->cycles_per_block = DWT->CYCCNT;
 #endif
   audioBusy = false;
   /* Block indefinitely (released by audioCallback) */
@@ -414,6 +431,7 @@ void onProgramReady(){
   audioBusy = true;
 #ifdef DEBUG_DWT
   DWT->CYCCNT = 0;
+  audioBlockTimed = true;
 #endif
   // push queued up MIDI messages through to patch
   midi_tx.transmit();
@@ -503,6 +521,9 @@ void updateProgramVector(ProgramVector* pv, PatchDefinition* def){
   pv->registerPatch = onRegisterPatch;
   pv->registerPatchParameter = onRegisterPatchParameter;
   pv->cycles_per_block = 0;
+#ifdef DEBUG_DWT
+  audioBlockTimed = false;
+#endif
   pv->heap_bytes_used = 0;
   pv->programReady = onProgramReady;
   pv->programStatus = onProgramStatus;
