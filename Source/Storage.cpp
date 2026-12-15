@@ -31,8 +31,8 @@ static void* findBlankTail(void* begin, void* end, size_t align){
   uint32_t* p = (uint32_t*)end;
   while(p > (uint32_t*)begin && p[-1] == RESOURCE_FREE_MAGIC)
     p--;
-  uint32_t a = ((uint32_t)p + align-1) & ~(align-1);
-  if(a + sizeof(ResourceHeader) > (uint32_t)end)
+  uintptr_t a = ((uintptr_t)p + align-1) & ~(uintptr_t)(align-1);
+  if(a + sizeof(ResourceHeader) > (uintptr_t)end)
     return NULL;
   return (void*)a;
 }
@@ -245,9 +245,9 @@ bool Storage::eraseResource(Resource* resource){
 #ifdef STM32H743xx
     ResourceHeader copy = *header;
     copy.magic = RESOURCE_ERASED_MAGIC;
-    status = eeprom_write_block((uint32_t)header, &copy, sizeof(ResourceHeader)) == 0;
+    status = eeprom_write_block((uint32_t)(uintptr_t)header, &copy, sizeof(ResourceHeader)) == 0;
 #else
-    status = eeprom_write_word((uint32_t)header, RESOURCE_ERASED_MAGIC) == 0;
+    status = eeprom_write_word((uint32_t)(uintptr_t)header, RESOURCE_ERASED_MAGIC) == 0;
 #endif
     eeprom_lock();
 #endif
@@ -264,12 +264,17 @@ bool Storage::eraseResource(Resource* resource){
 }
 
 /**
- * Get patch or resource with the given name
+ * Get patch or resource with the given name. A stored name need not end in a
+ * NUL within its field, so compare at most the field; a name as long as the
+ * field or longer matches nothing.
  */
 Resource* Storage::getResourceByName(const char* name){
+  const size_t len = sizeof(ResourceHeader::name);
+  if(strnlen(name, len) == len)
+    return NULL;
   for(size_t i=0; i<resource_count; ++i){
     if(resources[i].isValid()
-       && strcmp(name, resources[i].getName()) == 0)
+       && strncmp(name, resources[i].getName(), len) == 0)
       return &resources[i];
   }
   return NULL;
@@ -300,8 +305,9 @@ Resource* Storage::getFreeResource(uint32_t flags){
   return NULL;
 }
 
-// erase entire FLASH memory
-void Storage::erase(uint32_t flags){
+// erase entire FLASH memory; returns false, after reporting it, if a NOR flash erase failed
+bool Storage::erase(uint32_t flags){
+  bool status = true;
 #ifdef USE_FLASH
   // tbd: keep system resources
   if(flags & RESOURCE_MEMORY_MAPPED){
@@ -316,7 +322,11 @@ void Storage::erase(uint32_t flags){
     uint32_t endaddress = findFirstFreePage(0, EXTERNAL_STORAGE_SIZE, blocksize);
     for(uint32_t address=0; address < endaddress; address += blocksize){
       setProgress(address*4095LL/endaddress, "Erasing");
-      flash_erase(address, blocksize); // 450 to 1150 mS each
+      if(flash_erase(address, blocksize) < 0){ // 450 to 1150 mS each
+	error(FLASH_ERROR, "Erase failed");
+	status = false;
+	break;
+      }
       device_watchdog_tickle();
 #ifndef USE_BOOTLOADER_MODE
       vTaskDelay(2);
@@ -326,12 +336,13 @@ void Storage::erase(uint32_t flags){
   }
 #endif
   index();
+  return status;
 }
 
 /*
  * Rewrite the valid resources with the given flags without the erased ones in
  * between, staging them in buffer. Returns false, without changing storage, if
- * buffer can't hold them all.
+ * buffer can't hold them all, and false if the erase failed (reported).
  */
 bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
   uint8_t* ptr = (uint8_t*)buffer;
@@ -352,7 +363,8 @@ bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
       offset += total;
     }
   }
-  erase(flags);
+  if(!erase(flags))
+    return false; // don't write back over flash that isn't erased
   // write back to the storage that erase() erased
 #ifdef USE_FLASH
   if(flags & RESOURCE_MEMORY_MAPPED){
@@ -363,7 +375,8 @@ bool Storage::defrag(void* buffer, size_t size, uint32_t flags){
 #endif
   {
 #ifdef USE_NOR_FLASH
-    flash_write(0, (uint8_t*)buffer, offset);
+    if(flash_write(0, (uint8_t*)buffer, offset) != 0)
+      error(FLASH_ERROR, "Write failed");
 #endif
   }
   index();
@@ -480,7 +493,7 @@ size_t Storage::writeResource(ResourceHeader* header){
 #ifdef USE_FLASH
     eeprom_unlock();
     eeprom_wait();
-    status = eeprom_write_block((uint32_t)dest->getHeader(), data, length);
+    status = eeprom_write_block((uint32_t)(uintptr_t)dest->getHeader(), data, length);
     eeprom_lock();
 #endif
   }else{
@@ -503,13 +516,17 @@ size_t Storage::writeResource(ResourceHeader* header){
 }
 
 bool Storage::isLastEntry(Resource* resource){
-  size_t pos = resource - resources;
-#ifdef USE_FLASH
-  if(pos == MAX_RESOURCE_HEADERS - MAX_SPI_FLASH_HEADERS - 1)
-    return true;
-#endif
+  // index() keeps one entry for the free space of each part: the last of
+  // resources[] reserved for internal flash, and the last of nor_index[].
+  // The NOR entries follow the internal ones in resources[], so tell the
+  // parts apart by the header, not by the position in resources[].
 #ifdef USE_NOR_FLASH
-  if(pos == MAX_RESOURCE_HEADERS - 1)
+  uintptr_t header = (uintptr_t)resource->getHeader();
+  if(header >= (uintptr_t)nor_index && header < (uintptr_t)(nor_index+MAX_SPI_FLASH_HEADERS))
+    return header == (uintptr_t)&nor_index[MAX_SPI_FLASH_HEADERS-1];
+#endif
+#ifdef USE_FLASH
+  if(resource - resources == MAX_RESOURCE_HEADERS - MAX_SPI_FLASH_HEADERS - 1)
     return true;
 #endif
   return false;
@@ -544,7 +561,7 @@ size_t Storage::getFreeSize(uint32_t flags){
   if(flags & RESOURCE_MEMORY_MAPPED){
     Resource* resource = getFreeResource(RESOURCE_MEMORY_MAPPED);
     if(resource)
-      total += INTERNAL_STORAGE_END - (uint32_t)resource->getHeader();
+      total += INTERNAL_STORAGE_END - (uintptr_t)resource->getHeader();
   }
 #endif
 #ifdef USE_NOR_FLASH

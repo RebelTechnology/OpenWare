@@ -31,7 +31,7 @@ public:
   void startManager();
   void runManager();
   void startProgram(bool isr);
-  void exitProgram(bool isr);
+  void exitProgram(bool isr); /* ask the manager task to stop the program */
   void resetProgram(bool isr); /* exit and restart program */
   void startProgramChange(bool isr);
 

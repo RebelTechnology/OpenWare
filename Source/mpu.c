@@ -88,7 +88,29 @@ void MPU_Config(void){
   MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
 #endif
-  
+
+  /* NULL pointer guard: no access and no execution at the bottom of the
+     address space, so that NULL pointer accesses fault. Set up only if the
+     linker script reserves it (owl3.ld: the bottom of ITCM, below the main
+     stack, which would otherwise take the writes). */
+  extern char _NULL_GUARD_SIZE __attribute__((weak));
+  uint32_t guard_size = (uint32_t)&_NULL_GUARD_SIZE;
+  if(guard_size >= 32){
+    MPU_InitStruct.Enable = MPU_REGION_ENABLE;
+    MPU_InitStruct.Number = region_number++;
+    MPU_InitStruct.BaseAddress = 0x00000000;
+    // region size is encoded as log2(bytes) - 1
+    MPU_InitStruct.Size = 30 - __builtin_clz(guard_size);
+    MPU_InitStruct.AccessPermission = MPU_REGION_NO_ACCESS;
+    MPU_InitStruct.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
+    MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
+    MPU_InitStruct.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+    MPU_InitStruct.TypeExtField = MPU_TEX_LEVEL0;
+    MPU_InitStruct.SubRegionDisable = 0x00;
+    MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+    HAL_MPU_ConfigRegion(&MPU_InitStruct);
+  }
+
   /* Enable the MPU */
   HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
 

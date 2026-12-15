@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <string>
 #include <vector>
 #include <random>
@@ -16,22 +17,22 @@ static int failures = 0;
 
 // simulated NOR flash: programming only clears bits, erase sets them
 static std::vector<uint8_t> nor(EXTERNAL_STORAGE_SIZE, 0xff);
+static bool nor_write_fails = false, nor_erase_fails = false; // a flash that stops answering
 extern "C" {
   int flash_init(void*){ return 0; }
-  int flash_wait(){ return 0; }
   int flash_read(uint32_t address, uint8_t* data, size_t length){
     if(address + length > nor.size()) return -1;
     memcpy(data, &nor[address], length);
     return 0;
   }
   int flash_write(uint32_t address, const uint8_t* data, size_t length){
-    if(address + length > nor.size()) return -1;
+    if(address + length > nor.size() || nor_write_fails) return -1;
     for(size_t i = 0; i < length; ++i)
       nor[address+i] &= data[i];
     return 0;
   }
   int flash_erase(uint32_t address, size_t size){
-    if(address + size > nor.size()) return -1;
+    if(address + size > nor.size() || nor_erase_fails) return -1;
     memset(&nor[address], 0xff, size);
     return 0;
   }
@@ -46,7 +47,23 @@ char* test_extram_size = (char*)EXTRAM_SIZE;
 char* test_patchram = NULL;
 char* test_patchram_size = NULL;
 SPI_HandleTypeDef hspi1;
+#ifdef NO_INTERNAL_FLASH
 char _FLASH_STORAGE_BEGIN, _FLASH_STORAGE_END; // no internal flash storage
+#else
+// internal flash storage, all erased: these tests store NOR resources only,
+// so the eeprom functions (which take 32-bit addresses) are never called
+static std::vector<char> internal(16*1024, (char)0xff);
+char* test_flash_begin = internal.data();
+char* test_flash_end = internal.data() + internal.size();
+extern "C" {
+  void eeprom_lock(){}
+  void eeprom_unlock(){}
+  int eeprom_wait(){ return 0; }
+  int eeprom_write_block(uint32_t, void*, uint32_t){ abort(); }
+  int eeprom_write_word(uint32_t, uint32_t){ abort(); }
+  int eeprom_erase(uint32_t, uint32_t){ abort(); }
+}
+#endif
 
 static std::vector<std::string> errors;
 extern "C" void error(int8_t, const char* reason){ errors.push_back(reason); }
@@ -79,6 +96,7 @@ static bool matches(const char* name, const std::vector<uint8_t>& data){
 }
 
 static void reset(){
+  nor_write_fails = nor_erase_fails = false;
   std::fill(nor.begin(), nor.end(), 0xff);
   errors.clear();
   storage.init();
@@ -124,7 +142,8 @@ static void namePadding(){
     CHECK(header.name[i] == 0);
 }
 
-// #99: the index holds MAX_RESOURCE_HEADERS-1 resources and its free entry
+// #99: the NOR index holds MAX_SPI_FLASH_HEADERS-1 resources and its free entry,
+// also on boards with internal flash storage, whose entries come first
 static void indexFull(){
   reset();
   size_t n = 0;
@@ -134,7 +153,7 @@ static void indexFull(){
     if(store(name, makeData(100, n)) == 0)
       break;
   }
-  CHECK(n == MAX_RESOURCE_HEADERS - 1);
+  CHECK(n == MAX_SPI_FLASH_HEADERS - 1);
   CHECK(reported("Too many resources"));
   CHECK(storage.getNumberOfResources() <= MAX_RESOURCE_HEADERS);
   CHECK(matches("r0", makeData(100, 0)));
@@ -315,6 +334,7 @@ static void inMemoryHeaders(){
 
 // #152: without internal flash a memory-mapped flag is ignored, and a defrag
 // writes back to the NOR flash it erased
+#ifdef NO_INTERNAL_FLASH
 static void memoryMappedWithoutInternalFlash(){
   reset();
   auto patch = makeData(100, 14);
@@ -339,6 +359,58 @@ static void memoryMappedWithoutInternalFlash(){
   CHECK(matches("patch", patch));
   CHECK(countValid() == 1);
 }
+#endif
+
+// #167: a stored name without a NUL in its field, and names of 16 or more characters
+static void unterminatedName(){
+  reset();
+  auto a = makeData(10, 19), b = makeData(10, 20);
+  CHECK(store("a.bin", a) > 0);
+  ResourceHeader h;
+  storage.writeResourceHeader(&h, "x", 10, 0x12345600, RESOURCE_PORT_MAPPED);
+  memcpy(h.name, "abcdefghijklmnop", sizeof(h.name)); // no NUL; the checksum's first byte is 0
+  flash_write(0x100, (uint8_t*)&h, sizeof(h));
+  storage.index();
+  CHECK(countValid() == 2);
+  CHECK(storage.getResourceByName("abcdefghijklmnop") == NULL);
+  CHECK(storage.getResourceByName("abcdefghijklmnopq") == NULL);
+  CHECK(storage.getResourceByName("abcdefghijklmno") == NULL);
+  CHECK(matches("a.bin", a));
+  CHECK(store("abcdefghijklmno", b) > 0); // 15 characters, the longest name stored
+  CHECK(matches("abcdefghijklmno", b));
+}
+
+// #168: a flash write or erase that fails (a poll timed out) is reported, and a
+// defrag doesn't write back over flash it couldn't erase
+static void flashFailures(){
+  reset();
+  auto a = makeData(1000, 16), b = makeData(70000, 17);
+  CHECK(store("a.bin", a) > 0);
+  nor_write_fails = true;
+  store("b.bin", b);
+  CHECK(reported("Write failed"));
+  nor_write_fails = false;
+  CHECK(matches("a.bin", a));
+  CHECK(storage.getResourceByName("b.bin") == NULL);
+  // erase
+  errors.clear();
+  nor_erase_fails = true;
+  CHECK(!storage.erase(RESOURCE_PORT_MAPPED));
+  CHECK(reported("Erase failed"));
+  CHECK(matches("a.bin", a));
+  // defrag: the erase fails, nothing is written back
+  CHECK(store("c.bin", makeData(500, 18)) > 0);
+  CHECK(storage.eraseResource("c.bin"));
+  std::vector<uint8_t> before(nor.begin(), nor.begin() + 64*1024);
+  std::vector<char> buffer(storage.getUsedSize(RESOURCE_PORT_MAPPED));
+  errors.clear();
+  CHECK(!storage.defrag(buffer.data(), buffer.size(), RESOURCE_PORT_MAPPED));
+  CHECK(reported("Erase failed"));
+  CHECK(std::vector<uint8_t>(nor.begin(), nor.begin() + 64*1024) == before);
+  nor_erase_fails = false;
+  CHECK(storage.erase(RESOURCE_PORT_MAPPED));
+  CHECK(countValid() == 0);
+}
 
 int main(){
   alarm(60); // a test that loops forever fails
@@ -350,7 +422,17 @@ int main(){
   defrag();
   writeWithDefrag();
   inMemoryHeaders();
+#ifdef NO_INTERNAL_FLASH
   memoryMappedWithoutInternalFlash();
-  printf("StorageTest: %s (%d failures)\n", failures ? "FAILED" : "ok", failures);
+#endif
+  flashFailures();
+  unterminatedName();
+  printf("%s: %s (%d failures)\n",
+#ifdef NO_INTERNAL_FLASH
+         "StorageTest",
+#else
+         "StorageInternalTest",
+#endif
+         failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }
