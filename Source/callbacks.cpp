@@ -132,9 +132,11 @@ __weak void onSetup(){
   HAL_StatusTypeDef ret = HAL_ADC_Start_DMA(&hadc1, (uint32_t*)adc_values, 4);
   if(ret != HAL_OK)
     error(CONFIG_ERROR, "ADC1 Start failed");
+  __HAL_DMA_DISABLE_IT(hadc1.DMA_Handle, DMA_IT_HT);
   ret = HAL_ADC_Start_DMA(&hadc3, (uint32_t*)(adc_values+4), 4);
   if(ret != HAL_OK)
     error(CONFIG_ERROR, "ADC3 Start failed");
+  __HAL_DMA_DISABLE_IT(hadc3.DMA_Handle, DMA_IT_HT);
 #endif
 #if defined OWL_TESSERACT
   // Initialise RGB LED PWM timers
@@ -156,8 +158,8 @@ __weak void setup(){
 #ifdef USE_ENCODERS
   __HAL_TIM_SET_COUNTER(&ENCODER_TIM1, INT16_MAX/2);
   __HAL_TIM_SET_COUNTER(&ENCODER_TIM2, INT16_MAX/2);
-  HAL_TIM_Encoder_Start_IT(&ENCODER_TIM1, TIM_CHANNEL_ALL);
-  HAL_TIM_Encoder_Start_IT(&ENCODER_TIM2, TIM_CHANNEL_ALL);
+  HAL_TIM_Encoder_Start(&ENCODER_TIM1, TIM_CHANNEL_ALL);
+  HAL_TIM_Encoder_Start(&ENCODER_TIM2, TIM_CHANNEL_ALL);
 #endif /* USE_ENCODERS */
   owl.setup();
   onSetup();

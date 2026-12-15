@@ -108,6 +108,7 @@ void MidiHandler::handleControlChange(uint8_t status, uint8_t cc, uint8_t value)
       extern uint16_t adc_values[NOF_ADC_VALUES];
       if(HAL_ADC_Start_DMA(&ADC_PERIPH, (uint32_t*)adc_values, NOF_ADC_VALUES) != HAL_OK)
 	error(CONFIG_ERROR, "ADC Start failed");
+      __HAL_DMA_DISABLE_IT(ADC_PERIPH.DMA_Handle, DMA_IT_HT);
     }
     break;
   }

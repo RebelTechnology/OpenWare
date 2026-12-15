@@ -101,6 +101,8 @@ void Owl::setup(void){
   extern ADC_HandleTypeDef ADC_PERIPH;
   if(HAL_ADC_Start_DMA(&ADC_PERIPH, (uint32_t*)adc_values, NOF_ADC_VALUES) != HAL_OK)
     error(CONFIG_ERROR, "ADC Start failed");
+  // No HAL_ADC_ConvHalfCpltCallback is used: don't take the half-transfer interrupt
+  __HAL_DMA_DISABLE_IT(ADC_PERIPH.DMA_Handle, DMA_IT_HT);
 #endif /* USE_ADC */
 
   midi_rx.init();

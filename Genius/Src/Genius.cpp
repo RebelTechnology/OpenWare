@@ -93,8 +93,8 @@ void onSetup(){
   progress_counter = 2000;
   __HAL_TIM_SET_COUNTER(&ENCODER_TIM1, INT16_MAX/2);
   __HAL_TIM_SET_COUNTER(&ENCODER_TIM2, INT16_MAX/2);
-  HAL_TIM_Encoder_Start_IT(&ENCODER_TIM1, TIM_CHANNEL_ALL);
-  HAL_TIM_Encoder_Start_IT(&ENCODER_TIM2, TIM_CHANNEL_ALL);
+  HAL_TIM_Encoder_Start(&ENCODER_TIM1, TIM_CHANNEL_ALL);
+  HAL_TIM_Encoder_Start(&ENCODER_TIM2, TIM_CHANNEL_ALL);
   progress_counter = 3000;
 }
 
