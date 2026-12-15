@@ -94,13 +94,19 @@ void setProgress(uint16_t value, const char* msg){
   led_toggle();
 }
 
+// As in PatchRegistry: slot MAX_NUMBER_OF_PATCHES numbers the first resource,
+// so a patch stored there is listed and erased as a resource.
+static bool isPatchSlot(Resource* resource){
+  return resource->isPatch() && resource->getSlot() < MAX_NUMBER_OF_PATCHES;
+}
+
 Resource* getResource(uint8_t slot){
   size_t len = storage.getNumberOfResources();
   size_t resource_index = MAX_NUMBER_OF_PATCHES;
   for(size_t i=0; i<len; ++i){
     Resource* resource = storage.getResource(i);
     if(resource->isValid()){
-      if(resource->isPatch()){
+      if(isPatchSlot(resource)){
 	if(resource->getSlot() == slot)
 	  return resource;
       }else if(resource_index++ == slot){
@@ -180,7 +186,7 @@ extern "C" {
     for(size_t i=0; i<len; ++i){
       Resource* resource = storage.getResource(i);
       if(resource->isValid()){
-	if(resource->isPatch()){
+	if(isPatchSlot(resource)){
 	  midi_tx.sendName(SYSEX_PRESET_NAME_COMMAND, resource->getSlot(), resource->getName(),
 			   resource->getDataSize(), storage.getChecksum(resource));
 	}else{
@@ -441,7 +447,7 @@ void MidiHandler::handleControlChange(uint8_t status, uint8_t cc, uint8_t value)
 }
 
 void usbd_midi_rx(uint8_t *buffer, uint32_t length){
-  for(uint16_t i=0; i<length; i+=4){
+  for(uint32_t i=0; i+4<=length; i+=4){ // whole 4-byte event packets only
     if(!midi_rx.readMidiFrame(buffer+i))
       midi_rx.reset();
   }

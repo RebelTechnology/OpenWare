@@ -23,7 +23,9 @@ void PatchRegistry::init() {
     Resource* resource = storage.getResource(i);
     if(resource->isValid()){
       uint8_t id = resource->getSlot();
-      if(resource->isPatch() && id >= 1 && id <= MAX_NUMBER_OF_PATCHES){
+      // A patch stored in slot MAX_NUMBER_OF_PATCHES (by firmware that
+      // allowed it) is listed with the resources, so it can be erased.
+      if(resource->isPatch() && id >= 1 && id < MAX_NUMBER_OF_PATCHES){
         patches[id-1] = resource;
         patchCount = max(patchCount, id);
       }else if(!resource->isSystemResource() && resourceCount < MAX_NUMBER_OF_RESOURCES){

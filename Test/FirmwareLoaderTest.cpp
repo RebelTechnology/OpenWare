@@ -156,6 +156,26 @@ static void saveName(){
   CHECK(loader.setResourceName("0123456789abcde", 16));
 }
 
+// Slot MAX_NUMBER_OF_PATCHES (40) numbers the first resource in SEND and
+// FLASH_ERASE, so a patch can't be stored there
+static void patchSlots(){
+  Bytes data = makeData(sizeof(ProgramHeader) + 16);
+  const uint32_t magic = 0xDADAC0DE;
+  memcpy(data.data(), &magic, sizeof(magic));
+  uint32_t crc = crc32(data.data(), data.size(), 0);
+  CHECK(upload(data, 203, crc) > 0);
+  CHECK(!loader.setPatchSlot(MAX_NUMBER_OF_PATCHES));
+  CHECK(lastError == "Invalid STORE slot");
+  CHECK(upload(data, 203, crc) > 0);
+  CHECK(!loader.setPatchSlot(MAX_NUMBER_OF_PATCHES + 1));
+  CHECK(lastError == "Invalid STORE slot");
+  CHECK(upload(data, 203, crc) > 0);
+  lastError.clear();
+  CHECK(loader.setPatchSlot(MAX_NUMBER_OF_PATCHES - 1));
+  CHECK(lastError.empty());
+  CHECK((((ResourceHeader*)patchram.data())->flags & 0xff) == MAX_NUMBER_OF_PATCHES - 1);
+}
+
 static void outOfSequence(){
   CHECK(send(0, encodeInt(100)) == 0);
   CHECK(send(2, encode(makeData(10))) < 0);
@@ -205,6 +225,7 @@ int main(){
   shortChecksum();
   shortPatch();
   saveName();
+  patchSlots();
   outOfSequence();
   cancelledUpload();
   busyStoring();

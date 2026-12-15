@@ -32,6 +32,13 @@ void device_reset(){
 }
 
 void device_reset_to(uint32_t address){
+#ifdef USE_BKPSRAM
+  /* An intentional reset: clear the last-program marker, so bootstrap()
+   * starts the stored patch again. Only a reset that the patch causes
+   * (watchdog, fault) should stop it from starting. */
+  extern RTC_HandleTypeDef hrtc;
+  HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, 0);
+#endif
   // https://community.st.com/s/article/STM32H7-bootloader-jump-from-application
   /* Disable all interrupts */
   __disable_irq();

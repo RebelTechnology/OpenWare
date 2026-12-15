@@ -397,11 +397,11 @@ static void Get_SerialNum(void)
 
   deviceserial0 += deviceserial2;
 
-  if (deviceserial0 != 0)
-  {
-    IntToUnicode(deviceserial0, &USBD_StringSerial[2], 8);
-    IntToUnicode(deviceserial1, &USBD_StringSerial[18], 4);
-  }
+  /* Always write the digits: skipping them when the sum is 0 (ST's
+     template) left the descriptor as 12 NUL characters, which is no
+     usable serial number. */
+  IntToUnicode(deviceserial0, &USBD_StringSerial[2], 8);
+  IntToUnicode(deviceserial1, &USBD_StringSerial[18], 4);
 }
 
 /**
