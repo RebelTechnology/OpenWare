@@ -342,6 +342,8 @@ bool SystemMidiReader::readMidiFrame(uint8_t* frame){
     // Single Byte: in some special cases, an application may prefer not to use parsed MIDI events. Using CIN=0xF, a MIDI data stream may be transferred by placing each individual byte in one 32 Bit USB-MIDI Event Packet. This way, any MIDI data may be transferred without being parsed.
     if(frame[1] == 0xF7 && pos > 2){
       // suddenly found the end of our sysex as a Single Byte Unparsed
+      if(pos >= size)
+	return midi_error("SysEx buffer overflow");
       buffer[pos++] = frame[1];
       handleSysEx(buffer, pos);
       pos = 0;
@@ -349,6 +351,8 @@ bool SystemMidiReader::readMidiFrame(uint8_t* frame){
       // handleSystemRealTime(frame[1]);
     }else if(pos > 2){
       // we are probably in the middle of a sysex
+      if(pos >= size)
+	return midi_error("SysEx buffer overflow");
       buffer[pos++] = frame[1];
     }else{
       return false;
