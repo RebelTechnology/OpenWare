@@ -65,7 +65,7 @@ magus: ## build Magus project
 effectsbox: ## build EffectsBox project
 	@$(MAKE) -C EffectsBox all
 
-noctua: ## build Noctua project
+noctua: ## build Noctua project (unmaintained, does not build)
 	@$(MAKE) -C Noctua all
 
 biosignals: ## build BioSignals project
