@@ -92,11 +92,13 @@ public:
       return false;
     extern uint8_t _PATCHRAM, _PATCHRAM_SIZE;
     if(linkAddress == (uint32_t*)&_PATCHRAM)
-      return programSize <= (uint32_t)(&_PATCHRAM_SIZE);
+      return programSize <= (uint32_t)(&_PATCHRAM_SIZE) &&
+	binarySize <= (uint32_t)(&_PATCHRAM_SIZE);
 #ifdef USE_PLUS_RAM
     extern uint8_t _PLUSRAM, _PLUSRAM_SIZE;
     if(linkAddress == (uint32_t*)&_PLUSRAM)
-      return programSize <= (uint32_t)(&_PLUSRAM_SIZE);
+      return programSize <= (uint32_t)(&_PLUSRAM_SIZE) &&
+	binarySize <= (uint32_t)(&_PLUSRAM_SIZE);
 #endif
     return false;
   }
