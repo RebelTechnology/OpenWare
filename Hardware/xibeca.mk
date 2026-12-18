@@ -30,6 +30,6 @@ CXXFLAGS = -fno-rtti -fno-exceptions -std=gnu++17 -D_GLIBCXX_USE_STD_SPEC_FUNCS=
 CFLAGS  += -std=gnu99
 ARCH_FLAGS = -mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16
 ARCH_FLAGS += -fsingle-precision-constant
-DEF_FLAGS = -DSTM32H750xx -DSTM32H7xx -DARM_MATH_CM7
+DEF_FLAGS = -DSTM32H750xx -DSTM32H7xx
 DEF_FLAGS += -D__FPU_PRESENT=1
 S_SRC = $(OPENWARE)/Source/startup_owl3.s

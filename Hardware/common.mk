@@ -62,7 +62,7 @@ $(ELF) : $(OBJS) $(LDSCRIPT)
 CPPCHECK          ?= cppcheck
 CPPCHECK_SUPPRESS ?= missingIncludeSystem missingInclude uninitMemberVar uninitMemberVarNoCtor uninitDerivedMemberVar \
                      duplInheritedMember noCopyConstructor noOperatorEq dangerousTypeCast invalidPointerCast
-# cppcheck predefines no compiler: CMSIS stops at #error without __GNUC__, and its core headers (CMSIS/Include, the
+# cppcheck predefines no compiler: CMSIS stops at #error without __GNUC__, and its core headers (CMSIS/Core/Include, the
 # core registers and intrinsics) at others: a configuration that meets an #error is dropped, with no findings.
 # GIT_REVISION is a quoted string with spaces, so it is replaced.
 CPPCHECK_FLAGS     = -q --std=c99 --std=c++17 --enable=warning,performance,portability --inline-suppr -j 8 \
