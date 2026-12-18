@@ -71,6 +71,7 @@ C_SRC_DSP += $(DSPLIB)/FastMathFunctions/arm_cos_f32.c
 C_SRC_DSP += $(DSPLIB)/CommonTables/arm_common_tables.c
 
 C_SRC_DSP += $(DSPLIB)/TransformFunctions/arm_cfft_f32.c
+C_SRC_DSP += $(DSPLIB)/TransformFunctions/arm_cfft_init_f32.c
 C_SRC_DSP += $(DSPLIB)/TransformFunctions/arm_cfft_radix8_f32.c
 C_SRC_DSP += $(DSPLIB)/TransformFunctions/arm_bitreversal.c
 C_SRC_DSP += $(DSPLIB)/TransformFunctions/arm_rfft_fast_f32.c

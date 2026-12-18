@@ -35,6 +35,6 @@ CXXFLAGS = -fno-rtti -fno-exceptions -std=gnu++17 -D_GLIBCXX_USE_STD_SPEC_FUNCS=
 CFLAGS  += -std=gnu99
 ARCH_FLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 ARCH_FLAGS += -fsingle-precision-constant
-DEF_FLAGS = -DSTM32F446xx -DARM_MATH_CM4
+DEF_FLAGS = -DSTM32F446xx
 DEF_FLAGS += -D__FPU_PRESENT=1U
 S_SRC = $(BUILDROOT)/Src/startup_stm32f446xx.s
