@@ -84,14 +84,7 @@ static int handleRFFT(void** params, int len){
   if(len == 2){
     arm_rfft_fast_instance_f32* instance = (arm_rfft_fast_instance_f32*)params[0];
     int fftlen = *(int*)params[1];
-    arm_status status;
-    if(fftlen == 128)
-      // CMSIS-DSP 1.6.0's arm_rfft_fast_init_f32 leaves out 128 unless
-      // ARM_TABLE_TWIDDLECOEF_RFFT_F32_128 and its siblings are defined
-      status = arm_rfft_128_fast_init_f32(instance);
-    else
-      status = arm_rfft_fast_init_f32(instance, fftlen);
-    if(status == ARM_MATH_SUCCESS)
+    if(arm_rfft_fast_init_f32(instance, fftlen) == ARM_MATH_SUCCESS)
       ret = OWL_SERVICE_OK;
   }
   return ret;
