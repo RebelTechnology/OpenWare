@@ -10,7 +10,7 @@ OPENOCD ?= openocd -f $(OPENWARE)/Hardware/openocd_h7.cfg
 # Code Paths
 DRIVERS=$(LIBROOT)/STM32H7xx_HAL_Driver
 CMSIS_DEVICE=$(LIBROOT)/CMSIS/Device/ST/STM32H7xx
-CMSIS_CORE=$(LIBROOT)/CMSIS/Include
+CMSIS_CORE=$(LIBROOT)/CMSIS/Core/Include
 DSPLIB=$(LIBROOT)/CMSIS/DSP/Source
 USB_DEVICE_FILE=$(OPENWARE)/Libraries/Middlewares/ST/STM32_USB_Device_Library
 USB_HOST_FILE=$(OPENWARE)/Libraries/Middlewares/ST/STM32_USB_Host_Library

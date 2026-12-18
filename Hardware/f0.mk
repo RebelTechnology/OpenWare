@@ -10,7 +10,7 @@ OPENOCD ?= openocd -f $(OPENWARE)/Hardware/openocd_f0.cfg
 # Code Paths
 DRIVERS=$(LIBROOT)/STM32F0xx_HAL_Driver
 CMSIS_DEVICE=$(LIBROOT)/CMSIS/Device/ST/STM32F0xx
-CMSIS_CORE=$(LIBROOT)/CMSIS/Include
+CMSIS_CORE=$(LIBROOT)/CMSIS/Core/Include
 DSPLIB=$(LIBROOT)/CMSIS/DSP_Lib/Source
 FREERTOS_DIR=$(OPENWARE)/Libraries/Middlewares/Third_Party/FreeRTOS/Source
 
