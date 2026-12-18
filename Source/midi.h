@@ -18,6 +18,7 @@
 
 #ifdef USE_USB_HOST
    bool usbh_midi_connected(void);
+   bool usbh_midi_active(void);
    bool usbh_midi_ready(void);
    void usbh_midi_rx(uint8_t *buffer, uint32_t length);
    void usbh_midi_tx(uint8_t* buffer, uint32_t length);

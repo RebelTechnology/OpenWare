@@ -123,16 +123,30 @@ UsbdMidiTransmitter usbd_midi;
 class UsbhMidiTransmitter : public MidiTransmitter {
 private:
   SerialBuffer<MIDI_OUTPUT_BUFFER_SIZE> buffer;
+  size_t sending = 0; // bytes handed to USBH_MIDI_Transmit, still in the buffer
 public:
   void write(MidiMessage msg){
-    buffer.push(msg.data, 4);
+    // keep one byte free so a full buffer is not mistaken for an empty one
+    if(usbh_midi_active() && buffer.getWriteCapacity() > 4)
+      buffer.push(msg.data, 4);
+    // else drop the message: no MIDI device to send it to, or no room
   }
   void transmit(){
+    if(!usbh_midi_active()){
+      // no MIDI device: drop what is queued, so that it does not go out,
+      // stale, to the next device
+      buffer.incrementReadHead(buffer.getReadCapacity());
+      sending = 0;
+      return;
+    }
+    if(!usbh_midi_ready())
+      return; // a transfer is under way: its bytes stay in the buffer
+    buffer.incrementReadHead(sending); // the last transfer is done
+    sending = 0;
     size_t len = buffer.getContiguousReadCapacity();
-    if(len >= 4 && usbh_midi_ready()){
+    if(len >= 4){
+      sending = len;
       usbh_midi_tx(buffer.getReadHead(), len);
-      buffer.incrementReadHead(len);
-      // len = buffer.getContiguousReadCapacity();
     }
   }
 };
