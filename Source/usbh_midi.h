@@ -75,6 +75,7 @@ extern "C" {
   void usbh_midi_push(void);
   void usbh_midi_reset(void);
   bool usbh_midi_connected(void);
+  bool usbh_midi_active(void);
   bool usbh_midi_ready(void);
 
   USBH_StatusTypeDef  USBH_MIDI_Transmit(USBH_HandleTypeDef *phost,

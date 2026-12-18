@@ -11,6 +11,7 @@
 
 extern "C" {
   bool usbh_midi_connected(void);
+  bool usbh_midi_active(void);
   bool usbh_midi_ready(void);
   void usbh_midi_rx(uint8_t *buffer, uint32_t length);
   void usbh_midi_tx(uint8_t* buffer, uint32_t length);
@@ -395,13 +396,21 @@ bool usbh_midi_connected(void){
   // return Appli_state == APPLICATION_START || Appli_state == APPLICATION_READY;
 }
 
-bool usbh_midi_ready(void){
+/* a MIDI device is enumerated and its class is running */
+bool usbh_midi_active(void){
   extern ApplicationTypeDef Appli_state;
   extern USBH_HandleTypeDef USBH_HANDLE; // defined in usb_host.c
   USBH_ClassTypeDef* activeClass = USBH_HANDLE.pActiveClass;
-  if(Appli_state == APPLICATION_READY && activeClass != NULL && activeClass->pData){
-    MIDI_HandleTypeDef *MIDI_Handle = (MIDI_HandleTypeDef*)activeClass->pData;
-    return MIDI_Handle != NULL && MIDI_Handle->data_tx_state == MIDI_IDLE;
+  return Appli_state == APPLICATION_READY && activeClass == USBH_MIDI_CLASS &&
+    activeClass->pData != NULL;
+}
+
+/* a MIDI device is active and no transfer to it is under way */
+bool usbh_midi_ready(void){
+  if(usbh_midi_active()){
+    extern USBH_HandleTypeDef USBH_HANDLE; // defined in usb_host.c
+    MIDI_HandleTypeDef *MIDI_Handle = (MIDI_HandleTypeDef*)USBH_HANDLE.pActiveClass->pData;
+    return MIDI_Handle->data_tx_state == MIDI_IDLE;
   }
   return false;
 }
