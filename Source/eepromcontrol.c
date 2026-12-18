@@ -69,12 +69,18 @@ int eeprom_write_block(uint32_t address, void* data, uint32_t size){
   uint32_t i=0;
   HAL_StatusTypeDef status = HAL_OK;
 #ifdef STM32H7xx
-  // flash is programmed in 32-byte words: the last word holds up to 31 bytes
-  // read from beyond 'size', which is okay assuming 'data' points to plenty of
-  // unused EXTRAM
-  for(; i < size; i += 32){
+  // flash is programmed in 32-byte words
+  for(; i + 32 <= size; i += 32){
     status |= HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, address + i, (uint32_t)p32);
     p32 += 32 / sizeof(uint32_t);
+  }
+  if(i < size){
+    // the last, partial word: pad with 0xff (erased flash), not with whatever
+    // follows the data in memory
+    uint32_t last[32 / sizeof(uint32_t)];
+    memset(last, 0xff, sizeof(last));
+    memcpy(last, p32, size - i);
+    status |= HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, address + i, (uint32_t)last);
   }
 #else
   for(;i+4<=size; i+=4)
