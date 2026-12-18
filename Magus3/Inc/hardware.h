@@ -4,7 +4,7 @@
 #define OWL_MAGUS
 #define HARDWARE_ID                  MAGUS_HARDWARE
 #define HARDWARE_VERSION             "Magus3"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-MAGUS"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-MAGUS"
 
 #define USE_SPI_FLASH
 #define SPI_FLASH_HANDLE             hspi1

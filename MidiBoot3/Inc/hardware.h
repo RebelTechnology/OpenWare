@@ -3,7 +3,7 @@
 #include "hardware_ids.h"
 
 #define USE_BOOTLOADER_MODE
-#define USBD_PRODUCT_STRING_FSHS "OWL-BOOT"
+#define USBD_PRODUCT_STRING_FSHS OWL_PLATFORM_NAME "-BOOT"
 
 #define AUDIO_BITS_PER_SAMPLE       16
 #define NO_INTERNAL_FLASH

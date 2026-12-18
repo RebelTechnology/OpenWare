@@ -2,6 +2,11 @@
 #define __DEVICE_H__
 
 #include "hardware.h"
+
+#ifndef OWL_PLATFORM_NAME
+/* USB device name prefix, set by Hardware/owl1.mk, owl2.mk, owl3.mk and xibeca.mk */
+#define OWL_PLATFORM_NAME            "OWL"
+#endif
 #include "support.h"
 
 #define FIRMWARE_VERSION "v22.6.0"
