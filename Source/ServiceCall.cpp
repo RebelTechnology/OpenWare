@@ -84,8 +84,8 @@ static int handleRFFT(void** params, int len){
   if(len == 2){
     arm_rfft_fast_instance_f32* instance = (arm_rfft_fast_instance_f32*)params[0];
     int fftlen = *(int*)params[1];
-    arm_rfft_fast_init_f32(instance, fftlen);
-    ret = OWL_SERVICE_OK;
+    if(arm_rfft_fast_init_f32(instance, fftlen) == ARM_MATH_SUCCESS)
+      ret = OWL_SERVICE_OK;
   }
   return ret;
 }
