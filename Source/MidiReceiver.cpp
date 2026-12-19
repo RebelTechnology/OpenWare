@@ -4,6 +4,7 @@
 #include "ApplicationSettings.h"
 #include "SerialBuffer.hpp"
 #include "errorhandlers.h"
+#include "usb_midi_packet.h"
 #ifdef USE_UART_MIDI_RX
 #include "uart_midi.h"
 #endif /* USE_UART_MIDI_RX */
@@ -66,7 +67,7 @@ extern "C" {
   // incoming data from USB device interface
   void usbd_midi_rx(uint8_t *buffer, uint32_t length){
     for(size_t i=0; i+4<=length; i+=4){ // whole 4-byte event packets only
-      if(midiSystemDevice.readMidiFrame(buffer+i)){
+      if(usb_midi_packet_valid(buffer+i) && midiSystemDevice.readMidiFrame(buffer+i)){
 #ifdef USE_DIGITALBUS
         bus_tx_frame(buffer+i);
 #endif /* USE_DIGITALBUS */
@@ -81,7 +82,9 @@ extern "C" {
 
 #ifdef USE_USB_HOST
   void usbh_midi_rx(uint8_t *buffer, uint32_t len){
-    for(size_t i=0; i<len; i+=4) {
+    for(size_t i=0; i+4<=len; i+=4) { // whole 4-byte event packets only
+      if(!usb_midi_packet_valid(buffer+i))
+        continue; // not MIDI: don't pass it to the patch
       handleMessage(MidiMessage(buffer[i], buffer[i+1], buffer[i+2], buffer[i+3]));
 #ifdef USE_DIGITALBUS
       bus_tx_frame(buffer+i);
