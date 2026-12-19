@@ -111,6 +111,9 @@ USBD_ClassTypeDef  USBD_AUDIO =
 
 #define FB_REFRESH 5 /* Feedback refresh rate */
 #define FB_RATE (1<<FB_REFRESH)
+#define AUDIO_FB_ONE       (1 << 14)     /* one frame per frame, n.14 */
+#define AUDIO_FB_NOMINAL   (48 * AUDIO_FB_ONE)
+#define AUDIO_FB_FILL_TIME 4096          /* fill correction time constant, ms; a power of two */
 
 /**
   * @brief   get_usb_full_speed_rate
@@ -1405,7 +1408,10 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
   haudio = (USBD_AUDIO_HandleTypeDef*)pdev->pClassData;  
 #if defined(USE_USBD_RX_FB)
   static uint32_t sof_count = 0;
+  static uint32_t measured = AUDIO_FB_NOMINAL; // last valid rate measurement, n.14 frames per frame
+  static uint32_t fill_sum = 0;                // speaker buffer fill, samples, summed over the window
   if(haudio->audio_rx_active){
+    fill_sum += rx_buffer.getReadCapacity();
     if(++sof_count == FB_RATE){
       sof_count = 0;
       // number of samples since last request (or 0 if unknown)
@@ -1413,15 +1419,31 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
       samples *= (1 << (14 - FB_REFRESH) ); // convert to n.14 format
       samples /= AUDIO_CHANNELS;
 
-      if(samples > 0x0c0000 - 0x4000 && samples < 0x0c0000 + 0x4000) // maximum 1 sample difference
-	haudio->fb_data.val = samples;
-      else {
+      const bool valid = samples > AUDIO_FB_NOMINAL - AUDIO_FB_ONE && samples < AUDIO_FB_NOMINAL + AUDIO_FB_ONE; // maximum 1 sample difference
+      if(valid)
+	measured = samples;
+      // The measurement alone leaves the buffer fill to drift: any error in it
+      // adds up until the buffer runs dry or over. Ask for a little less while
+      // the buffer is fuller than half, a little more while it is emptier: each
+      // frame of average fill from half the buffer changes the rate by 1/4096
+      // frame per frame (a time constant of about 4 s).
+      int32_t excess = (int32_t)(fill_sum / FB_RATE) - (int32_t)(rx_buffer.getSize() / 2); // samples
+      fill_sum = 0;
+      int32_t value = (int32_t)measured - excess * (int32_t)(AUDIO_FB_ONE / AUDIO_FB_FILL_TIME) / USBD_AUDIO_RX_CHANNELS;
+      value = std::clamp(value, (int32_t)(AUDIO_FB_NOMINAL - AUDIO_FB_ONE), (int32_t)(AUDIO_FB_NOMINAL + AUDIO_FB_ONE));
+      haudio->fb_data.val = value;
+      if(!valid) {
 	size_t capacity = rx_buffer.getWriteCapacity();
 	capacity += codec.getSampleCounter();
         // USBD_DbgLog("fb %f %f %f", haudio->fb_data.val*1.0f/(1<<14), samples*1.0f/(1<<14), capacity*1.0f/rx_buffer.getSize());
       }
       // debugMessage("fb", haudio->fb_data.val*1.0f/(1<<14), samples*1.0f/(1<<14), capacity*1.0f/rx_buffer.getSize());
     }
+  }else{
+    // speaker stopped: start again from the nominal rate and a new window
+    measured = AUDIO_FB_NOMINAL;
+    fill_sum = 0;
+    sof_count = 0;
   }
 #endif
   return USBD_OK;
