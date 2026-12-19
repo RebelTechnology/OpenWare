@@ -43,6 +43,11 @@ C_SRC += $(C_SRC_USBD_AUDIO)
 
 include $(OPENWARE)/Hardware/f4.mk
 
+# The USB device stack (HAL PCD, LL USB and the ST USB device core) grew by
+# about 3.5 kB at -O3 with STM32F4 HAL v1.8.6 and USB Device Library v2.11.7,
+# which no longer fits in the 32 kB boot sectors: build it for size.
+$(addprefix $(BUILD)/,$(notdir $(C_SRC_USBD:.c=.o))): CPPFLAGS += -Os
+
 .PHONY: clean deploy unlock erase upload lock
 
 info:
