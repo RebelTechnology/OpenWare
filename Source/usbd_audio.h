@@ -43,8 +43,17 @@
 #define USBD_AUDIO_BUFFER_PACKETS                     5
 #endif
 
+/* Number of packets in the OUT (from host) audio buffer. USB writes one packet per ms
+ * while the audio task reads a whole codec block at a time, so, as for the IN buffer,
+ * it must hold two blocks plus some packets of headroom; at least
+ * USBD_AUDIO_BUFFER_PACKETS. Sized for the default block size. */
+#ifndef USBD_AUDIO_RX_BUFFER_PACKETS
+#define USBD_AUDIO_RX_MIN_PACKETS                     ((2*AUDIO_BLOCK_SIZE + AUDIO_RX_SAMPLES_PER_MS - 1) / AUDIO_RX_SAMPLES_PER_MS + 4)
+#define USBD_AUDIO_RX_BUFFER_PACKETS                  (USBD_AUDIO_RX_MIN_PACKETS > USBD_AUDIO_BUFFER_PACKETS ? USBD_AUDIO_RX_MIN_PACKETS : USBD_AUDIO_BUFFER_PACKETS)
+#endif
+
 /* Total size of the OUT audio transfer buffer */
-#define AUDIO_RX_TOTAL_BUF_SIZE                       (AUDIO_RX_PACKET_SIZE * USBD_AUDIO_BUFFER_PACKETS)
+#define AUDIO_RX_TOTAL_BUF_SIZE                       (AUDIO_RX_PACKET_SIZE * USBD_AUDIO_RX_BUFFER_PACKETS)
 /* Number of packets in the IN (to host) audio buffer. The audio task writes a whole
  * codec block at a time while USB reads one packet per ms, so the buffer must hold two
  * blocks plus some packets of headroom; at least USBD_AUDIO_BUFFER_PACKETS. Sized for
