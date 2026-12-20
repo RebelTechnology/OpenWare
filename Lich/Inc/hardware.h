@@ -19,6 +19,7 @@
 
 #define USE_USBD_AUDIO
 #define USE_USBD_RX_FB
+#define USBD_SOF_ENABLED            /* Sof_enable=ENABLE in the .ioc: the feedback runs from the SOF interrupt */
 #define USE_USBD_AUDIO_FEATURES
 #define USE_USBD_AUDIO_RX // speaker
 #define USE_USBD_AUDIO_TX // microphone

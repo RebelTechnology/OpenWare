@@ -56,6 +56,7 @@
 #define USBD_AUDIO_TX_CHANNELS      4
 #define USBD_AUDIO_RX_CHANNELS      4
 #define USE_USBD_RX_FB
+#define USBD_SOF_ENABLED            /* Sof_enable=ENABLE in the .ioc: the feedback runs from the SOF interrupt */
 
 #define USE_USBD_FS
 #define USE_USBH_HS

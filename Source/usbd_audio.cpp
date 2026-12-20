@@ -19,6 +19,7 @@
 #include "usbd_ctlreq.h"
 
 #include "message.h"
+#include "errorhandlers.h"
 
 // #ifdef DEBUG
 // #define FLOW_ASSERT(x, y) if(!(x)){debugMessage(y, usbd_rx_flow, usbd_tx_flow, this->getWriteCapacity());}
@@ -798,6 +799,11 @@ static uint8_t  USBD_AUDIO_Init (USBD_HandleTypeDef *pdev,
 				 uint8_t cfgidx)
 {
   USBD_DbgLog("Init 0x%x", cfgidx);
+#ifdef USE_USBD_RX_FB
+  // USBD_SOF_ENABLED is the board's promise; check the PCD's actual setting
+  if(((PCD_HandleTypeDef*)pdev->pData)->Init.Sof_enable != ENABLE)
+    error(USB_ERROR, "USB SOF disabled");
+#endif
 
   USBD_AUDIO_HandleTypeDef   *haudio;
   /* Assign Audio structure */
