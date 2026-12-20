@@ -114,6 +114,9 @@ USBD_ClassTypeDef  USBD_AUDIO =
 #define AUDIO_FB_ONE       (1 << 14)     /* one frame per frame, n.14 */
 #define AUDIO_FB_NOMINAL   (48 * AUDIO_FB_ONE)
 #define AUDIO_FB_FILL_TIME 4096          /* fill correction time constant, ms; a power of two */
+#define AUDIO_FB_SPAN      (1 << 14)     /* USB frames (ms) the rate measurement spans */
+#define AUDIO_FB_BUCKET    (1 << 10)     /* USB frames summed per bucket of the span */
+#define AUDIO_FB_BUCKETS   (AUDIO_FB_SPAN / AUDIO_FB_BUCKET + 1)
 
 /**
   * @brief   get_usb_full_speed_rate
@@ -1407,21 +1410,42 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
   USBD_AUDIO_HandleTypeDef* haudio;
   haudio = (USBD_AUDIO_HandleTypeDef*)pdev->pClassData;  
 #if defined(USE_USBD_RX_FB)
+  // The rate measurement: the codec's samples over the USB frames of the
+  // valid windows of about the last AUDIO_FB_SPAN USB frames, summed in
+  // buckets of AUDIO_FB_BUCKET. One window alone counts whole samples, steps
+  // of 1/64 frame per frame (325 ppm) or more; the span resolves 10.14's last
+  // bit. As the Rust port's.
+  struct FbCount { uint32_t samples; uint32_t frames; };
+  static FbCount buckets[AUDIO_FB_BUCKETS] = {};
+  static FbCount span = {};
+  static uint32_t bucket = 0;
   static uint32_t sof_count = 0;
-  static uint32_t measured = AUDIO_FB_NOMINAL; // last valid rate measurement, n.14 frames per frame
+  static uint32_t measured = AUDIO_FB_NOMINAL; // rate measured over the span, n.14 frames per frame
   static uint32_t fill_sum = 0;                // speaker buffer fill, samples, summed over the window
   if(haudio->audio_rx_active){
     fill_sum += rx_buffer.getReadCapacity();
     if(++sof_count == FB_RATE){
       sof_count = 0;
       // number of samples since last request (or 0 if unknown)
-      uint32_t samples = usbd_audio_get_rx_count(); // across channels and fb rate
-      samples *= (1 << (14 - FB_REFRESH) ); // convert to n.14 format
+      const uint32_t count = usbd_audio_get_rx_count(); // across channels and fb rate
+      uint32_t samples = count * (1 << (14 - FB_REFRESH)); // convert to n.14 format
       samples /= AUDIO_CHANNELS;
 
       const bool valid = samples > AUDIO_FB_NOMINAL - AUDIO_FB_ONE && samples < AUDIO_FB_NOMINAL + AUDIO_FB_ONE; // maximum 1 sample difference
-      if(valid)
-	measured = samples;
+      if(valid){
+	buckets[bucket].samples += count;
+	buckets[bucket].frames += FB_RATE;
+	span.samples += count;
+	span.frames += FB_RATE;
+	if(buckets[bucket].frames >= AUDIO_FB_BUCKET){
+	  // bucket full: drop the oldest from the span and start it again
+	  bucket = (bucket + 1) % AUDIO_FB_BUCKETS;
+	  span.samples -= buckets[bucket].samples;
+	  span.frames -= buckets[bucket].frames;
+	  buckets[bucket] = {};
+	}
+	measured = ((uint64_t)span.samples << 14) / ((uint64_t)span.frames * AUDIO_CHANNELS);
+      }
       // The measurement alone leaves the buffer fill to drift: any error in it
       // adds up until the buffer runs dry or over. Ask for a little less while
       // the buffer is fuller than half, a little more while it is emptier: each
@@ -1444,6 +1468,10 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
     measured = AUDIO_FB_NOMINAL;
     fill_sum = 0;
     sof_count = 0;
+    for(FbCount& b : buckets)
+      b = {};
+    span = {};
+    bucket = 0;
   }
 #endif
   return USBD_OK;
