@@ -38,6 +38,16 @@
 #define AUDIO_TX_PACKET_SIZE                          (AUDIO_TX_SAMPLES_PER_MS * USBD_AUDIO_TX_CHANNELS * AUDIO_BYTES_PER_SAMPLE)
 #define AUDIO_TX_MAX_PACKET_SIZE                      (AUDIO_TX_PACKET_SIZE + USBD_AUDIO_TX_CHANNELS * AUDIO_BYTES_PER_SAMPLE)
 
+/* The speaker feedback is measured and sent from USBD_AUDIO_SOF, which only runs
+ * if the USB device's SOF interrupt is enabled (Sof_enable in the board's .ioc and
+ * its generated PCD init). Without it the feedback stays at the nominal rate and
+ * the speaker stream drifts into a glitch at every buffer wrap. A board that
+ * defines USE_USBD_RX_FB must enable SOF and say so with USBD_SOF_ENABLED in its
+ * hardware.h; USBD_AUDIO_Init also checks the PCD's actual setting. */
+#if defined(USE_USBD_RX_FB) && !defined(USBD_SOF_ENABLED)
+#error "USE_USBD_RX_FB needs the USB SOF interrupt: set Sof_enable to ENABLE in the .ioc and define USBD_SOF_ENABLED in hardware.h"
+#endif
+
 /* Number of sub-packets in the USB audio buffer. */
 #ifndef USBD_AUDIO_BUFFER_PACKETS
 #define USBD_AUDIO_BUFFER_PACKETS                     5
