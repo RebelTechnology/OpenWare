@@ -1,12 +1,48 @@
-22.6.0
+23.0.0
 ------
 
-* OWL Pedal / Modular / Rack: 8 KB FreeRTOS heap, so the default task is created and the watchdog is fed
-* OWL Pedal / Modular bootloader (MidiBoot1): enable the BOOT1 pull-up, so a floating pin no longer holds the device in the bootloader
-* Fix a button-change loop that never ended when the last button above bit 0 was released (BitState, undefined __builtin_clz(0)), which stalled the default task until the watchdog reset the device
-* Host unit test for BitState, run in CI
-
-Packages are published for the OWL Pedal and OWL Modular only; other devices stay on 22.5.0.
+* USB audio: enable SOF on all boards with speaker feedback
+* USB audio: speaker feedback steers the buffer fill
+* USB host: accept 512-byte configuration descriptors
+* USB MIDI: drop invalid packets
+* Update STM32 HAL, CMSIS device headers and USB middleware
+* USB host MIDI out: keep unsent bytes, drop output with no device
+* MidiBoot: pad the last H7 flash word
+* No ADC DMA half-transfer or encoder capture interrupts
+* Report a failed RFFT init
+* Refuse stored patches larger than patch RAM
+* Update CMSIS-DSP to v1.18.0 and CMSIS-Core to v6.4.0
+* Noctua and Xibeca marked unmaintained
+* USB: fix serial number string
+* H7: NULL pointer guard; stop a faulting patch instead of resetting
+* Clear the last-program marker on an intentional reset
+* Reserve slot 40 for resource numbering
+* MidiBoot3: SPI flash on Genius, Lich3 and Magus3
+* Fix 7th NOR resource on boards with internal flash
+* Fix audio task restart race
+* USB MIDI partial packets; SPI flash poll timeouts
+* H7: flash write protection readback
+* Genius: enable the SAI1 interrupt
+* Stop a patch that misses every audio block
+* Keep USB audio running when no patch is running
+* Fix program change and upload during a store
+* Storage: fix memory-mapped writes without internal flash
+* Fix parameter and screen buffer out-of-bounds writes
+* Fix inverted remote control CC 26
+* UART MIDI: restart reception after an error
+* Fix periodic glitches in the USB audio IN stream
+* MIDI out: don't overwrite unsent data
+* H7: mask interrupts during SPI flash reads
+* Optional cppcheck static analysis
+* Storage: bounded index, corrupt header recovery, defrag fixes
+* Fix USB audio IN buffer underflow
+* Fix USB sysex overflow and serial MIDI parsing
+* Bound sysex uploads to the load buffer
+* Fix firmware and bootloader flashing; OWL1 block-size hang
+* Fix USB regressions on H7 with the newer HAL
+* OWL1: 8 KB FreeRTOS heap; MidiBoot1 BOOT1 pull-up
+* Fix BitState button-change loop with an empty state
+* Support GCC 13 and later
 
 22.5.0
 ------
