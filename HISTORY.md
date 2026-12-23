@@ -1,3 +1,9 @@
+Unreleased
+----------
+
+* ACDC: fix USB audio input and output: 4 SAI slots, not 8
+* USB audio: move only whole frames between the codec and USB
+
 23.0.0
 ------
 

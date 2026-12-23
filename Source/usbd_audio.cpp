@@ -25,18 +25,15 @@
 // #define FLOW_ASSERT(x, y) if(!(x)){debugMessage(y, usbd_rx_flow, usbd_tx_flow, this->getWriteCapacity());}
 // #endif
 #include "CircularBuffer.h"
+#include "usbd_audio_frames.h"
 #include "Codec.h"
 
 // TODO: not static/global; move the buffers out of this compilation unit
 CircularBuffer<audio_t> rx_buffer;
 CircularBuffer<audio_t> tx_buffer;
 #ifdef USE_USBD_AUDIO_TX
-// TX rate control: average fill level and packets until the next adjustment
-#define TX_LEVEL_SHIFT     4  // average over about 16 packets
-#define TX_ADJUST_PACKETS  16 // at most one adjustment every 16 ms (1300 ppm)
-#define TX_LEVEL_DEADBAND  8  // frames either side of the target
-static size_t tx_level;
-static uint8_t tx_adjust_wait;
+// TX rate control: the IN packet lengths (usbd_audio_frames.h)
+static UsbdTxRate tx_rate;
 static size_t tx_packet_bytes = AUDIO_TX_PACKET_SIZE; // length of the last packet, for resends
 #endif
 
@@ -1094,13 +1091,8 @@ static uint8_t  USBD_AUDIO_DataIn (USBD_HandleTypeDef *pdev,
 #ifdef USE_USBD_AUDIO_TX
   case AUDIO_TX_EP: {
     haudio->tx_soffn = USB_SOF_NUMBER();
-    /* The audio task writes a whole codec block at a time and USB reads a packet
-     * per ms, so the fill level is a sawtooth one block high. Steer on its
-     * average, kept at half the buffer, by sending one frame more or less than
-     * nominal, at most once per TX_ADJUST_PACKETS packets. */
     constexpr size_t frame = USBD_AUDIO_TX_CHANNELS;
     constexpr size_t nominal = AUDIO_TX_SAMPLES_PER_MS * frame;
-    const size_t target = (tx_buffer.getSize() / 2 / frame) * frame;
     size_t available = tx_buffer.getReadCapacity();
 
     if(haudio->audio_tx_active == 0){
@@ -1108,42 +1100,20 @@ static uint8_t  USBD_AUDIO_DataIn (USBD_HandleTypeDef *pdev,
       // Start with the average fill at the target: the codec block in progress
       // arrives in one go later, so start that much more than half a block above.
       // Signed: with a block larger than the buffer was sized for, this can go negative.
+      const size_t target = UsbdTxRate::target(tx_buffer.getSize(), frame);
       int block = codec.getBlockSize() * frame;
       int pending = (codec.getSampleCounter() / AUDIO_CHANNELS) * frame;
       int delay = (int)target + block / 2 - (pending < block ? pending : block);
       delay = std::clamp(delay, (int)nominal, (int)(tx_buffer.getSize() - nominal));
       tx_buffer.setDelay(delay);
       available = tx_buffer.getReadCapacity();
-      tx_level = target << TX_LEVEL_SHIFT;
-      tx_adjust_wait = TX_ADJUST_PACKETS;
+      tx_rate.start(tx_buffer.getSize(), frame);
     }
-    // exponential average of the fill level, in samples << TX_LEVEL_SHIFT
-    tx_level += available - (tx_level >> TX_LEVEL_SHIFT);
-
-    size_t len = nominal;
-    if(tx_buffer.getSize() - available < nominal){
-      // nearly full: don't wait for the average, send one frame more now
-      len += frame;
-      tx_adjust_wait = TX_ADJUST_PACKETS;
-    }else if(tx_adjust_wait){
-      tx_adjust_wait--;
-    }else{
-      size_t level = tx_level >> TX_LEVEL_SHIFT;
-      if(level + TX_LEVEL_DEADBAND * frame < target){
-        // codec is slower than the host: send one frame less
-        len -= frame;
-        tx_adjust_wait = TX_ADJUST_PACKETS;
-      }else if(level > target + TX_LEVEL_DEADBAND * frame){
-        // codec is faster than the host: send one frame more
-        len += frame;
-        tx_adjust_wait = TX_ADJUST_PACKETS;
-      }
-    }
-    available = (available / frame) * frame;
-    if(available < len){
+    // the samples to send: whole frames, steered on the average fill level
+    size_t len = tx_rate.next(available, tx_buffer.getSize(), frame, nominal);
+    if(tx_rate.underflow){
       // tx buffer underflow
       USBD_ErrLog("tx unf %d %d", (int)available, (int)len);
-      len = available;
     }
     tx_buffer.read((audio_t*)haudio->audio_tx_transmit, len);
     tx_packet_bytes = len*sizeof(audio_t);
