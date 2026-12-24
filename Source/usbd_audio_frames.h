@@ -32,6 +32,23 @@ constexpr uint32_t sai_active_slots(uint32_t slot_active, uint32_t slot_number){
   return count;
 }
 
+/* USB frames since the previous SOF interrupt, from the 11-bit frame number
+ * (OTG_DSTS.FNSOF). The OTG core can raise the SOF interrupt more than once
+ * in a frame: a repeat gives 0. A missed SOF gives more than 1. The first
+ * call gives 1. */
+struct UsbdSofFrames {
+  static constexpr uint32_t NONE = 0xffffffffu;
+  uint32_t last = NONE;
+  uint32_t elapsed(uint32_t fn){
+    fn &= 0x7ffu;
+    if(fn == last)
+      return 0;
+    const uint32_t frames = last == NONE ? 1 : ((fn - last) & 0x7ffu);
+    last = fn;
+    return frames;
+  }
+};
+
 /* The frame copies need the sample conversions from hardware.h (the test
  * defines its own). Builds without USB audio samples, such as the
  * bootloaders, include this header for the rest only. */

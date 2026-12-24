@@ -287,6 +287,36 @@ static void tx_stream(int block, double ppm){
     printf("  tx_stream block %d, %+g ppm: %zu dropped, %zu underflows, in order %d\n", block, ppm, dropped, underflows, in_order);
 }
 
+/* SOF interrupts to USB frames (#211): repeats in a frame count nothing,
+ * missed SOFs count every frame, the 11-bit frame number wraps */
+static void sof_frames(){
+  UsbdSofFrames sof;
+  CHECK(sof.elapsed(100) == 1); // first SOF
+  CHECK(sof.elapsed(100) == 0); // repeat in the same frame
+  CHECK(sof.elapsed(100) == 0);
+  CHECK(sof.elapsed(101) == 1);
+  CHECK(sof.elapsed(104) == 3); // two SOFs missed
+  CHECK(sof.elapsed(2047 | 0x800) == 1943); // only the 11 bits count
+  CHECK(sof.elapsed(0) == 1); // wrap
+  CHECK(sof.elapsed(0) == 0);
+  CHECK(sof.elapsed(1) == 1);
+
+  // A feedback window as USBD_AUDIO_SOF counts it: 1000 frames with a repeat
+  // in every other frame (the ACDC at its worst) still count 1000 frames.
+  UsbdSofFrames w;
+  uint32_t frames = 0, irqs = 0;
+  for(uint32_t f = 2000; f < 3000; f++){
+    frames += w.elapsed(f);
+    irqs++;
+    if(f & 1){
+      frames += w.elapsed(f);
+      irqs++;
+    }
+  }
+  CHECK(irqs == 1500);
+  CHECK(frames == 1000);
+}
+
 int main(){
   sai_slots();
   tdm_frame_mismatch();
@@ -297,6 +327,7 @@ int main(){
   rx_subset_and_underflow();
   rx_partial_frame();
   tx_rate_decisions();
+  sof_frames();
   for(int block : {16, 32, 64})
     for(double ppm : {0.0, 200.0, -200.0, 1000.0, -1000.0})
       tx_stream(block, ppm);
