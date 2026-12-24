@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest StorageInternalTest MidiWriterTest UsbMidiPacketTest
+TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest StorageInternalTest MidiWriterTest UsbAudioFramesTest UsbMidiPacketTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
@@ -60,6 +60,10 @@ $(BUILD)/StorageInternalTest: StorageTest.cpp ../Source/Storage.cpp $(BUILD)/crc
 # stubs-midi/hardware.h stands in for a board with USB and UART MIDI out.
 $(BUILD)/MidiWriterTest: MidiWriterTest.cpp ../Source/MidiWriter.cpp $(wildcard stubs-midi/*.h) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs-midi $(filter %.cpp,$^) -o $@
+
+# usbd_audio_frames.h: the USB audio packing and IN packet lengths, on its own.
+$(BUILD)/UsbAudioFramesTest: UsbAudioFramesTest.cpp ../Source/usbd_audio_frames.h ../Source/CircularBuffer.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) $< -o $@
 
 clean:
 	rm -rf $(BUILD)

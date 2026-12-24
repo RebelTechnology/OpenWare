@@ -1,6 +1,7 @@
 #include "device.h"
 #include "Owl.h"
 #include "Codec.h"
+#include "usbd_audio_frames.h"
 #include "errorhandlers.h"
 #include "ApplicationSettings.h"
 #include "ProgramManager.h"
@@ -281,6 +282,11 @@ void Codec::start(){
   if(ret == HAL_OK)
     ret = HAL_SAI_Transmit_DMA(&HSAI_TX, (uint8_t*)codec_txbuf, codec_blocksize*AUDIO_CHANNELS*2);
 #else // PCM3168A
+  // TDM: one SAI frame must be one codec frame of AUDIO_CHANNELS samples, or
+  // the extra slots are read as extra frames (#209)
+  ASSERT(sai_active_slots(HSAI_TX.SlotInit.SlotActive, HSAI_TX.SlotInit.SlotNumber) == AUDIO_CHANNELS &&
+	 sai_active_slots(HSAI_RX.SlotInit.SlotActive, HSAI_RX.SlotInit.SlotNumber) == AUDIO_CHANNELS,
+	 "SAI slots != AUDIO_CHANNELS");
   // start slave first (Noctua)
   ret = HAL_SAI_Transmit_DMA(&HSAI_TX, (uint8_t*)codec_txbuf, codec_blocksize*AUDIO_CHANNELS*2);
   if(ret == HAL_OK)

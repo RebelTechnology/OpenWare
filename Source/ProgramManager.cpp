@@ -32,6 +32,7 @@
 #endif
 
 #ifdef USE_USBD_AUDIO
+#include "usbd_audio_frames.h"
 CircularBuffer<audio_t>* volatile usbd_rx = NULL;
 CircularBuffer<audio_t>* volatile usbd_tx = NULL;
 static int32_t usbd_audio_rx_count = 0;
@@ -81,82 +82,33 @@ void usbd_audio_rx_stop_callback(){
 #endif
 }
 
+/* len: codec samples, AUDIO_CHANNELS per frame */
 void usbd_rx_convert(int32_t* dst, size_t len){
   CircularBuffer<audio_t>* rx = usbd_rx;
   if(rx){
     usbd_audio_rx_count += len;
-    size_t cap = rx->getReadCapacity();
-    if(cap < len){
-      // rx buffer underflow
-      memset(dst+cap, 0, (len - cap)*sizeof(int32_t));
+    size_t frames = len / AUDIO_CHANNELS;
+    size_t read = usbd_frames_from_rx<AUDIO_CHANNELS, USBD_AUDIO_RX_CHANNELS>(*rx, dst, frames);
 #ifdef DEBUG_USBD_AUDIO
-      debugMessage("rx unf", (int)(len - cap));
-#endif
-      len = cap;
-    }
-#if USBD_AUDIO_RX_CHANNELS == AUDIO_CHANNELS
-#if AUDIO_BITS_PER_SAMPLE == 32
-    rx->read(dst, len);
+    if(read < frames)
+      debugMessage("rx unf", (int)(frames - read));
 #else
-    while(len--)
-      *dst++ = AUDIO_SAMPLE_TO_INT32(rx->read());
-#endif
-#else /* USBD_AUDIO_RX_CHANNELS != AUDIO_CHANNELS */
-    len /= AUDIO_CHANNELS;
-    while(len--){
-#if AUDIO_BITS_PER_SAMPLE == 32
-      rx->read(dst, USBD_AUDIO_RX_CHANNELS);
-      dst += AUDIO_CHANNELS;
-#else
-      audio_t* src = rx->getReadHead();
-      for(int ch=0; ch<USBD_AUDIO_RX_CHANNELS; ch++)
-	*dst++ = AUDIO_SAMPLE_TO_INT32(*src++);
-      rx->moveReadHead(USBD_AUDIO_RX_CHANNELS);
-      dst += AUDIO_CHANNELS - USBD_AUDIO_RX_CHANNELS;
-#endif
-    }
+    (void)read;
 #endif
   }
 }
 
+/* len: codec samples, AUDIO_CHANNELS per frame */
 void usbd_tx_convert(int32_t* src, size_t len){
   CircularBuffer<audio_t>* tx = usbd_tx;
   if(tx){
-    // leave a bit of space to prevent wrapping read/write pointers
-    size_t space = tx->getWriteCapacity();
-    size_t cap = space > USBD_AUDIO_TX_CHANNELS ? space - USBD_AUDIO_TX_CHANNELS : 0;
-#if USBD_AUDIO_TX_CHANNELS != AUDIO_CHANNELS
-    // len counts AUDIO_CHANNELS samples per frame, the buffer takes USBD_AUDIO_TX_CHANNELS
-    cap = (cap / USBD_AUDIO_TX_CHANNELS) * AUDIO_CHANNELS; // whole frames
-#endif
-    if(cap < len){
-      // tx buffer overflow
+    size_t frames = len / AUDIO_CHANNELS;
+    size_t written = usbd_frames_to_tx<AUDIO_CHANNELS, USBD_AUDIO_TX_CHANNELS>(*tx, src, frames);
 #ifdef DEBUG_USBD_AUDIO
-      debugMessage("tx ovf", (int)(len - cap));
-#endif
-      len = cap;
-    }
-#if USBD_AUDIO_TX_CHANNELS == AUDIO_CHANNELS
-#if false // AUDIO_BITS_PER_SAMPLE == 32
-    tx->write(src, len);
+    if(written < frames)
+      debugMessage("tx ovf", (int)(frames - written));
 #else
-    while(len--)
-      tx->write(AUDIO_INT32_TO_SAMPLE(*src++));
-#endif
-#else /*  USBD_AUDIO_TX_CHANNELS != AUDIO_CHANNELS */
-    len /= AUDIO_CHANNELS;
-    while(len--){
-#if false // AUDIO_BITS_PER_SAMPLE == 32
-      tx->write(src, USBD_AUDIO_TX_CHANNELS);
-      src += AUDIO_CHANNELS;
-#else
-      audio_t* dst = tx->getWriteHead();
-      for(int ch=0; ch<USBD_AUDIO_TX_CHANNELS; ch++)
-	*dst++ = AUDIO_INT32_TO_SAMPLE(*src++);
-      tx->moveWriteHead(USBD_AUDIO_TX_CHANNELS);
-      src += AUDIO_CHANNELS - USBD_AUDIO_TX_CHANNELS;
-#endif
-    }
+    (void)written;
 #endif
   }
 }
