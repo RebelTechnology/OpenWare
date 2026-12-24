@@ -17,10 +17,6 @@
 #include <string.h>
 #include "CircularBuffer.h"
 
-#if !defined(AUDIO_INT32_TO_SAMPLE) || !defined(AUDIO_SAMPLE_TO_INT32)
-#error "define AUDIO_INT32_TO_SAMPLE and AUDIO_SAMPLE_TO_INT32 (hardware.h) before usbd_audio_frames.h"
-#endif
-
 /* The number of SAI slots that carry data: the bits of SlotActive below
  * SlotNumber. The codec frame is AUDIO_CHANNELS samples, so a TDM codec must
  * have exactly that many active slots, or every SAI frame is read as more
@@ -35,6 +31,11 @@ constexpr uint32_t sai_active_slots(uint32_t slot_active, uint32_t slot_number){
   }
   return count;
 }
+
+/* The frame copies need the sample conversions from hardware.h (the test
+ * defines its own). Builds without USB audio samples, such as the
+ * bootloaders, include this header for the rest only. */
+#if defined(AUDIO_INT32_TO_SAMPLE) && defined(AUDIO_SAMPLE_TO_INT32)
 
 /* Codec frames to the TX (to host) buffer, keeping at least `reserve` samples
  * free so that the write head can't catch up with the read head. Writes as
@@ -72,6 +73,8 @@ size_t usbd_frames_from_rx(CircularBuffer<T>& rx, int32_t* dst, size_t frames){
     memset(dst, 0, (frames - count) * FRAME * sizeof(int32_t));
   return count;
 }
+
+#endif /* AUDIO_INT32_TO_SAMPLE && AUDIO_SAMPLE_TO_INT32 */
 
 /* The length of each IN (to host) packet. The audio task writes a whole codec
  * block at a time and USB reads a packet per ms, so the buffer's fill level is
