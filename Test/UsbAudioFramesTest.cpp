@@ -5,16 +5,15 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+/* 16-bit USB samples from 24-bit codec samples, as most boards (ACDC, Genius,
+ * Wizard) define them in hardware.h. Multiplying by 256 is the firmware's << 8
+ * without UB on the host. */
+#define AUDIO_INT32_TO_SAMPLE(x) ((int16_t)((x) >> 8))
+#define AUDIO_SAMPLE_TO_INT32(x) ((int32_t)(x) * 256)
 #include "usbd_audio_frames.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if(!(cond)){ printf("%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #cond); failures++; } } while(0)
-
-/* 16-bit USB samples from 24-bit codec samples, as most boards (ACDC, Genius, Wizard) */
-struct Conv16 {
-  static int16_t toUsb(int32_t x){ return x >> 8; }
-  static int32_t fromUsb(int16_t x){ return (int32_t)x * 256; } // the firmware's << 8, without UB on the host
-};
 
 /* codec sample for frame f, channel c: distinct per frame and channel, a multiple of 256 so 16 bits keep it */
 static int32_t sample(size_t f, size_t c){
@@ -70,14 +69,14 @@ static void tx_frames_all_channels(){
     for(size_t f = 0; f < 16; f++)
       for(size_t c = 0; c < FRAME; c++)
         block[f * FRAME + c] = sample(f0 + f, c);
-    size_t n = usbd_frames_to_tx<FRAME, FRAME, Conv16>(tx, block.data(), 16);
+    size_t n = usbd_frames_to_tx<FRAME, FRAME>(tx, block.data(), 16);
     CHECK(n == 16);
     f0 += 16;
   }
   CHECK(tx.getReadCapacity() == 48 * FRAME);
   for(size_t f = 0; f < 48; f++)
     for(size_t c = 0; c < FRAME; c++)
-      CHECK(tx.read() == Conv16::toUsb(sample(f, c)));
+      CHECK(tx.read() == AUDIO_INT32_TO_SAMPLE(sample(f, c)));
 }
 
 /* TX, 4 codec channels to 2 USB channels: the first two of each frame */
@@ -88,11 +87,11 @@ static void tx_frames_subset(){
   for(size_t f = 0; f < 16; f++)
     for(size_t c = 0; c < 4; c++)
       block[f * 4 + c] = sample(f, c);
-  CHECK((usbd_frames_to_tx<4, 2, Conv16>(tx, block.data(), 16)) == 16);
+  CHECK((usbd_frames_to_tx<4, 2>(tx, block.data(), 16)) == 16);
   CHECK(tx.getReadCapacity() == 32);
   for(size_t f = 0; f < 16; f++){
-    CHECK(tx.read() == Conv16::toUsb(sample(f, 0)));
-    CHECK(tx.read() == Conv16::toUsb(sample(f, 1)));
+    CHECK(tx.read() == AUDIO_INT32_TO_SAMPLE(sample(f, 0)));
+    CHECK(tx.read() == AUDIO_INT32_TO_SAMPLE(sample(f, 1)));
   }
 }
 
@@ -110,7 +109,7 @@ static void tx_overflow_whole_frames(){
       for(size_t c = 0; c < FRAME; c++)
         block[f * FRAME + c] = sample(written + f, c);
     size_t before = tx.getWriteCapacity();
-    size_t n = usbd_frames_to_tx<FRAME, FRAME, Conv16>(tx, block.data(), 16);
+    size_t n = usbd_frames_to_tx<FRAME, FRAME>(tx, block.data(), 16);
     CHECK(n <= 16);
     CHECK(tx.getWriteCapacity() >= FRAME || n == 0); // the reserve stays free
     CHECK(before - tx.getWriteCapacity() == n * FRAME);
@@ -120,7 +119,7 @@ static void tx_overflow_whole_frames(){
     size_t drain = (round % 3 + 1) * 5;
     while(drain-- && tx.getReadCapacity() >= FRAME){
       for(size_t c = 0; c < FRAME; c++)
-        CHECK(tx.read() == Conv16::toUsb(sample(consumed, c)));
+        CHECK(tx.read() == AUDIO_INT32_TO_SAMPLE(sample(consumed, c)));
       consumed++;
     }
   }
@@ -134,9 +133,9 @@ static void rx_frames_and_underflow(){
   CircularBuffer<int16_t> rx(mem.data(), mem.size());
   for(size_t f = 0; f < 10; f++)
     for(size_t c = 0; c < FRAME; c++)
-      rx.write(Conv16::toUsb(sample(f, c)));
+      rx.write(AUDIO_INT32_TO_SAMPLE(sample(f, c)));
   std::vector<int32_t> dst(16 * FRAME, 0x5a5a5a5a);
-  size_t n = usbd_frames_from_rx<FRAME, FRAME, Conv16>(rx, dst.data(), 16);
+  size_t n = usbd_frames_from_rx<FRAME, FRAME>(rx, dst.data(), 16);
   CHECK(n == 10);
   for(size_t f = 0; f < 16; f++)
     for(size_t c = 0; c < FRAME; c++)
@@ -151,11 +150,11 @@ static void rx_subset_and_underflow(){
   CircularBuffer<int16_t> rx(mem.data(), mem.size());
   for(size_t f = 0; f < 12; f++)
     for(size_t c = 0; c < 2; c++)
-      rx.write(Conv16::toUsb(sample(f, c)));
+      rx.write(AUDIO_INT32_TO_SAMPLE(sample(f, c)));
   std::vector<int32_t> dst(16 * 4);
   for(size_t i = 0; i < dst.size(); i++)
     dst[i] = 7;
-  size_t n = usbd_frames_from_rx<4, 2, Conv16>(rx, dst.data(), 16);
+  size_t n = usbd_frames_from_rx<4, 2>(rx, dst.data(), 16);
   CHECK(n == 12);
   for(size_t f = 0; f < 16; f++){
     for(size_t c = 0; c < 4; c++){
@@ -173,15 +172,15 @@ static void rx_partial_frame(){
   CircularBuffer<int16_t> rx(mem.data(), mem.size());
   for(size_t f = 0; f < 3; f++)
     for(size_t c = 0; c < FRAME; c++)
-      rx.write(Conv16::toUsb(sample(f, c)));
-  rx.write(Conv16::toUsb(sample(3, 0))); // frame 3: two samples so far
-  rx.write(Conv16::toUsb(sample(3, 1)));
+      rx.write(AUDIO_INT32_TO_SAMPLE(sample(f, c)));
+  rx.write(AUDIO_INT32_TO_SAMPLE(sample(3, 0))); // frame 3: two samples so far
+  rx.write(AUDIO_INT32_TO_SAMPLE(sample(3, 1)));
   std::vector<int32_t> dst(4 * FRAME);
-  CHECK((usbd_frames_from_rx<FRAME, FRAME, Conv16>(rx, dst.data(), 4)) == 3);
+  CHECK((usbd_frames_from_rx<FRAME, FRAME>(rx, dst.data(), 4)) == 3);
   CHECK(rx.getReadCapacity() == 2);
-  rx.write(Conv16::toUsb(sample(3, 2)));
-  rx.write(Conv16::toUsb(sample(3, 3)));
-  CHECK((usbd_frames_from_rx<FRAME, FRAME, Conv16>(rx, dst.data(), 1)) == 1);
+  rx.write(AUDIO_INT32_TO_SAMPLE(sample(3, 2)));
+  rx.write(AUDIO_INT32_TO_SAMPLE(sample(3, 3)));
+  CHECK((usbd_frames_from_rx<FRAME, FRAME>(rx, dst.data(), 1)) == 1);
   for(size_t c = 0; c < FRAME; c++)
     CHECK(dst[c] == sample(3, c));
 }
@@ -253,7 +252,7 @@ static void tx_stream(int block, double ppm){
       for(int f = 0; f < block; f++)
         for(size_t c = 0; c < FRAME; c++)
           buf[f * FRAME + c] = sample(produced + f, c);
-      size_t n = usbd_frames_to_tx<FRAME, FRAME, Conv16>(tx, buf.data(), block);
+      size_t n = usbd_frames_to_tx<FRAME, FRAME>(tx, buf.data(), block);
       if(started && n < (size_t)block)
         dropped += block - n;
       produced += block; // dropped frames still advance the codec
@@ -273,7 +272,7 @@ static void tx_stream(int block, double ppm){
         underflows++;
       tx.read(packet.data(), len);
       for(size_t i = 0; i < len; i += FRAME){
-        in_order &= packet[i] == Conv16::toUsb(sample(expect, 0)) && packet[i + 3] == Conv16::toUsb(sample(expect, 3));
+        in_order &= packet[i] == AUDIO_INT32_TO_SAMPLE(sample(expect, 0)) && packet[i + 3] == AUDIO_INT32_TO_SAMPLE(sample(expect, 3));
         expect++;
       }
       packets_sent++;

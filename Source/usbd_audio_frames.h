@@ -7,7 +7,8 @@
  * The codec side is interleaved int32 frames of FRAME samples (AUDIO_CHANNELS).
  * The USB side is a CircularBuffer<T> holding the first CHANNELS samples of
  * each frame (USBD_AUDIO_TX_CHANNELS or USBD_AUDIO_RX_CHANNELS), converted by
- * Conv::toUsb() and Conv::fromUsb(). Every read and write moves whole frames,
+ * AUDIO_INT32_TO_SAMPLE() and AUDIO_SAMPLE_TO_INT32() from hardware.h (the
+ * test defines its own). Every read and write moves whole frames,
  * so the buffer's heads stay on frame boundaries and the channels can't
  * rotate. */
 
@@ -15,6 +16,10 @@
 #include <stdint.h>
 #include <string.h>
 #include "CircularBuffer.h"
+
+#if !defined(AUDIO_INT32_TO_SAMPLE) || !defined(AUDIO_SAMPLE_TO_INT32)
+#error "define AUDIO_INT32_TO_SAMPLE and AUDIO_SAMPLE_TO_INT32 (hardware.h) before usbd_audio_frames.h"
+#endif
 
 /* The number of SAI slots that carry data: the bits of SlotActive below
  * SlotNumber. The codec frame is AUDIO_CHANNELS samples, so a TDM codec must
@@ -34,7 +39,7 @@ constexpr uint32_t sai_active_slots(uint32_t slot_active, uint32_t slot_number){
 /* Codec frames to the TX (to host) buffer, keeping at least `reserve` samples
  * free so that the write head can't catch up with the read head. Writes as
  * many whole frames as fit and returns how many. */
-template<size_t FRAME, size_t CHANNELS, class Conv, typename T>
+template<size_t FRAME, size_t CHANNELS, typename T>
 size_t usbd_frames_to_tx(CircularBuffer<T>& tx, const int32_t* src, size_t frames, size_t reserve = CHANNELS){
   static_assert(CHANNELS > 0 && CHANNELS <= FRAME, "USB channels must fit in the codec frame");
   size_t space = tx.getWriteCapacity();
@@ -43,7 +48,7 @@ size_t usbd_frames_to_tx(CircularBuffer<T>& tx, const int32_t* src, size_t frame
     frames = room;
   for(size_t f = 0; f < frames; f++){
     for(size_t ch = 0; ch < CHANNELS; ch++)
-      tx.write(Conv::toUsb(src[ch]));
+      tx.write(AUDIO_INT32_TO_SAMPLE(src[ch]));
     src += FRAME;
   }
   return frames;
@@ -53,14 +58,14 @@ size_t usbd_frames_to_tx(CircularBuffer<T>& tx, const int32_t* src, size_t frame
  * frame are replaced, the others are left as they are. Reads only whole
  * frames; frames the buffer doesn't have yet are silent (all FRAME samples
  * zero). Returns the number of frames read. */
-template<size_t FRAME, size_t CHANNELS, class Conv, typename T>
+template<size_t FRAME, size_t CHANNELS, typename T>
 size_t usbd_frames_from_rx(CircularBuffer<T>& rx, int32_t* dst, size_t frames){
   static_assert(CHANNELS > 0 && CHANNELS <= FRAME, "USB channels must fit in the codec frame");
   size_t available = rx.getReadCapacity() / CHANNELS;
   size_t count = frames < available ? frames : available;
   for(size_t f = 0; f < count; f++){
     for(size_t ch = 0; ch < CHANNELS; ch++)
-      dst[ch] = Conv::fromUsb(rx.read());
+      dst[ch] = AUDIO_SAMPLE_TO_INT32(rx.read());
     dst += FRAME;
   }
   if(count < frames)

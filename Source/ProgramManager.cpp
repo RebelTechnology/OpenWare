@@ -82,19 +82,13 @@ void usbd_audio_rx_stop_callback(){
 #endif
 }
 
-/* Conversion between the codec's int32 samples and the USB audio samples */
-struct UsbdSampleConv {
-  static audio_t toUsb(int32_t x){ return AUDIO_INT32_TO_SAMPLE(x); }
-  static int32_t fromUsb(audio_t x){ return AUDIO_SAMPLE_TO_INT32(x); }
-};
-
 /* len: codec samples, AUDIO_CHANNELS per frame */
 void usbd_rx_convert(int32_t* dst, size_t len){
   CircularBuffer<audio_t>* rx = usbd_rx;
   if(rx){
     usbd_audio_rx_count += len;
     size_t frames = len / AUDIO_CHANNELS;
-    size_t read = usbd_frames_from_rx<AUDIO_CHANNELS, USBD_AUDIO_RX_CHANNELS, UsbdSampleConv>(*rx, dst, frames);
+    size_t read = usbd_frames_from_rx<AUDIO_CHANNELS, USBD_AUDIO_RX_CHANNELS>(*rx, dst, frames);
 #ifdef DEBUG_USBD_AUDIO
     if(read < frames)
       debugMessage("rx unf", (int)(frames - read));
@@ -109,7 +103,7 @@ void usbd_tx_convert(int32_t* src, size_t len){
   CircularBuffer<audio_t>* tx = usbd_tx;
   if(tx){
     size_t frames = len / AUDIO_CHANNELS;
-    size_t written = usbd_frames_to_tx<AUDIO_CHANNELS, USBD_AUDIO_TX_CHANNELS, UsbdSampleConv>(*tx, src, frames);
+    size_t written = usbd_frames_to_tx<AUDIO_CHANNELS, USBD_AUDIO_TX_CHANNELS>(*tx, src, frames);
 #ifdef DEBUG_USBD_AUDIO
     if(written < frames)
       debugMessage("tx ovf", (int)(frames - written));
