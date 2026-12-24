@@ -1398,21 +1398,30 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
   static uint32_t sof_count = 0;
   static uint32_t measured = AUDIO_FB_NOMINAL; // rate measured over the span, n.14 frames per frame
   static uint32_t fill_sum = 0;                // speaker buffer fill, samples, summed over the window
+  static uint32_t fill_count = 0;              // SOFs summed into fill_sum
+  // Count USB frames from the frame number, not SOF interrupts: the OTG core
+  // can raise the interrupt more than once in a frame (#211).
+  static UsbdSofFrames sof_frames;
+  const uint32_t elapsed = sof_frames.elapsed(USB_SOF_NUMBER());
+  if(elapsed == 0)
+    return USBD_OK;
   if(haudio->audio_rx_active){
     fill_sum += rx_buffer.getReadCapacity();
-    if(++sof_count == FB_RATE){
+    fill_count++;
+    sof_count += elapsed;
+    if(sof_count >= FB_RATE){
+      const uint32_t frames = sof_count; // FB_RATE, or more after a missed SOF
       sof_count = 0;
       // number of samples since last request (or 0 if unknown)
-      const uint32_t count = usbd_audio_get_rx_count(); // across channels and fb rate
-      uint32_t samples = count * (1 << (14 - FB_REFRESH)); // convert to n.14 format
-      samples /= AUDIO_CHANNELS;
+      const uint32_t count = usbd_audio_get_rx_count(); // across channels
+      uint32_t samples = ((uint64_t)count << 14) / ((uint64_t)frames * AUDIO_CHANNELS); // n.14 frames per USB frame
 
       const bool valid = samples > AUDIO_FB_NOMINAL - AUDIO_FB_ONE && samples < AUDIO_FB_NOMINAL + AUDIO_FB_ONE; // maximum 1 sample difference
       if(valid){
 	buckets[bucket].samples += count;
-	buckets[bucket].frames += FB_RATE;
+	buckets[bucket].frames += frames;
 	span.samples += count;
-	span.frames += FB_RATE;
+	span.frames += frames;
 	if(buckets[bucket].frames >= AUDIO_FB_BUCKET){
 	  // bucket full: drop the oldest from the span and start it again
 	  bucket = (bucket + 1) % AUDIO_FB_BUCKETS;
@@ -1427,8 +1436,9 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
       // the buffer is fuller than half, a little more while it is emptier: each
       // frame of average fill from half the buffer changes the rate by 1/4096
       // frame per frame (a time constant of about 4 s).
-      int32_t excess = (int32_t)(fill_sum / FB_RATE) - (int32_t)(rx_buffer.getSize() / 2); // samples
+      int32_t excess = (int32_t)(fill_sum / fill_count) - (int32_t)(rx_buffer.getSize() / 2); // samples
       fill_sum = 0;
+      fill_count = 0;
       int32_t value = (int32_t)measured - excess * (int32_t)(AUDIO_FB_ONE / AUDIO_FB_FILL_TIME) / USBD_AUDIO_RX_CHANNELS;
       value = std::clamp(value, (int32_t)(AUDIO_FB_NOMINAL - AUDIO_FB_ONE), (int32_t)(AUDIO_FB_NOMINAL + AUDIO_FB_ONE));
       haudio->fb_data.val = value;
@@ -1443,6 +1453,7 @@ static uint8_t  USBD_AUDIO_SOF (USBD_HandleTypeDef *pdev) {
     // speaker stopped: start again from the nominal rate and a new window
     measured = AUDIO_FB_NOMINAL;
     fill_sum = 0;
+    fill_count = 0;
     sof_count = 0;
     for(FbCount& b : buckets)
       b = {};
