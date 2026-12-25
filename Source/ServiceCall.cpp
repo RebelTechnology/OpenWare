@@ -14,8 +14,8 @@
 #ifdef USE_FAST_POW_RESOURCES
 extern uint32_t fast_log_table_size;
 extern uint32_t fast_pow_table_size;
-extern float* fast_log_table;
-extern float* fast_pow_table;
+extern float fast_log_table[];
+extern uint32_t fast_pow_table[];
 #else
 #include "FastLogTable.h"
 #include "FastPowTable.h"
