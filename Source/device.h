@@ -4,7 +4,7 @@
 #include "hardware.h"
 #include "support.h"
 
-#define FIRMWARE_VERSION "v23.0.0"
+#define FIRMWARE_VERSION "v23.1.0"
 
 #ifdef USE_SPI_FLASH
 #define USE_NOR_FLASH
