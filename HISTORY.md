@@ -3,6 +3,7 @@ Unreleased
 
 * ACDC: fix USB audio input and output: 4 SAI slots, not 8
 * USB audio: move only whole frames between the codec and USB
+* ACDC, XibecaDevKit: fix patches using the log and power tables stored as resources
 
 23.0.0
 ------
