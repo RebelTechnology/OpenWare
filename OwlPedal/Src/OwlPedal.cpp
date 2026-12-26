@@ -8,6 +8,7 @@
 #include "OpenWareMidiControl.h"
 #include "PatchRegistry.h"
 #include "Pin.h"
+#include "KnobPickup.h"
 #include "usb_device.h"
 
 #define PATCH_RESET_COUNTER (768/MAIN_LOOP_SLEEP_MS)
@@ -17,11 +18,13 @@
 #define BYPASS_MODE       (ERROR_MODE+1)
 #define ENTER_CONFIG_MODE (ERROR_MODE+2)
 
-static int16_t knobvalues[2];
+static int16_t knobvalue; // program control
 static uint8_t patchselect;
 #define PATCH_CONFIG_KNOB_THRESHOLD (4096/8)
 #define PATCH_CONFIG_PROGRAM_CONTROL ADC_A
 #define PATCH_CONFIG_VOLUME_CONTROL  ADC_D
+// half a gain step (64), so both ends of the knob give the full range
+static KnobPickup volume_control(PATCH_CONFIG_KNOB_THRESHOLD, 32);
 
 #ifdef OWL_MODULAR
 /* analogue values A, B, C, D are inverted on OWL Modular */
@@ -355,8 +358,9 @@ void onChangeMode(uint8_t new_mode, uint8_t old_mode){
   }
   setLed(0, NO_COLOUR);
   if(new_mode == CONFIGURE_MODE){
-    knobvalues[0] = GET_ABCD(PATCH_CONFIG_PROGRAM_CONTROL);
-    knobvalues[1] = GET_ABCD(PATCH_CONFIG_VOLUME_CONTROL);
+    knobvalue = GET_ABCD(PATCH_CONFIG_PROGRAM_CONTROL);
+    // takes the knob position in onLoop(): at boot the ADC has no reading yet
+    volume_control.reset();
     patchselect = program.getProgramIndex();
   }else if(new_mode == RUN_MODE){
     setLed(0, saved_led); // restore to saved LED state
@@ -429,8 +433,8 @@ void onLoop(){
       }
     }else{
       // update patch control
-      if(abs(knobvalues[0] - GET_ABCD(PATCH_CONFIG_PROGRAM_CONTROL)) >= PATCH_CONFIG_KNOB_THRESHOLD){
-	knobvalues[0] = -PATCH_CONFIG_KNOB_THRESHOLD;
+      if(abs(knobvalue - GET_ABCD(PATCH_CONFIG_PROGRAM_CONTROL)) >= PATCH_CONFIG_KNOB_THRESHOLD){
+	knobvalue = -PATCH_CONFIG_KNOB_THRESHOLD;
 	float pos = 0.5f + (GET_ABCD(PATCH_CONFIG_PROGRAM_CONTROL) * (registry.getNumberOfPatches() - 1)) / 4096.0f;
 	uint8_t idx = roundf(pos);
 	if(abs(patchselect - pos) > 0.6 && registry.hasPatch(idx)){ // ensure a small dead zone
@@ -441,9 +445,9 @@ void onLoop(){
 	}
       }
       // update volume control
-      if(abs(knobvalues[1] - GET_ABCD(PATCH_CONFIG_VOLUME_CONTROL)) >= PATCH_CONFIG_KNOB_THRESHOLD){
-	knobvalues[1] = -PATCH_CONFIG_KNOB_THRESHOLD;
-	uint8_t value = (GET_ABCD(PATCH_CONFIG_VOLUME_CONTROL) >> 6) + 63;
+      int16_t volume = GET_ABCD(PATCH_CONFIG_VOLUME_CONTROL);
+      if(volume_control.update(volume)){
+	uint8_t value = (volume >> 6) + 63;
 	if(settings.audio_output_gain != value){
 	  settings.audio_output_gain = value;
 	  codec.setOutputGain(value);
