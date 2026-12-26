@@ -86,6 +86,8 @@ patches to RAM rather than storing them, so nothing on the device is replaced.
 Changes to audio, USB or MIDI need a run on at least one affected device, for example a USB audio loopback long
 enough to catch slow drift (an hour or more). Give the results in the PR: device, firmware, host OS, what was run.
 
+To measure the noise of a device's inputs and outputs, use `Tools/snr.py`: see [SNR.md](SNR.md).
+
 ## HISTORY.md
 
 - Newest first, one-line bullets, no PR numbers, as already there.
