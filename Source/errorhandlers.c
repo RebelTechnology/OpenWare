@@ -45,6 +45,16 @@ void setErrorMessage(int8_t err, const char* msg){
   }
 }
 
+void programCrashed(void); // ProgramManager.cpp
+
+/* Report a crash and reset: a patch that was running won't be started again */
+static void crash(int8_t code){
+  if(code != NO_ERROR)
+    errorcode = code;
+  programCrashed();
+  assert_failed(0, 0);
+}
+
 /* configASSERT() hook, from FreeRTOSConfig.h: any context, including ISRs.
  * Masks all interrupts, reports "Assert <file>:<line>" through error() (error
  * status and message, and a red status LED on devices that have one), then
@@ -70,13 +80,13 @@ void vAssertCalled(const char* file, int line){
 #ifdef DEBUG
   __asm__("BKPT");
 #endif
+  programCrashed();
   for(;;);
 }
 
 /* exception handlers - so we know what's failing */
 void NMI_Handler(void){
-  errorcode = NMI_ERROR;
-  assert_failed(0, 0);
+  crash(NMI_ERROR);
 }
 
 #ifdef STM32H7xx
@@ -124,8 +134,7 @@ void fault_handler(uint32_t* frame, uint32_t exc_return, int8_t code){
       return;
     }
   }
-  errorcode = code;
-  assert_failed(0, 0);
+  crash(code);
 }
 
 /* pass the active stack pointer, the frame, and EXC_RETURN to fault_handler */
@@ -149,23 +158,19 @@ FAULT_ENTRY(HardFault_Handler, HARDFAULT_ERROR)
 #else /* STM32H7xx */
 
 void MemManage_Handler(void){ 
-  errorcode = MEM_ERROR;
-  assert_failed(0, 0);
+  crash(MEM_ERROR);
 }
 
 void BusFault_Handler(void){ 
-  errorcode = BUS_ERROR;
-  assert_failed(0, 0);
+  crash(BUS_ERROR);
 }
 
 void UsageFault_Handler(void){ 
-  errorcode = USAGE_ERROR;
-  assert_failed(0, 0);
+  crash(USAGE_ERROR);
 }
 
 void HardFault_Handler(void){
-  errorcode = HARDFAULT_ERROR;
-  assert_failed(0, 0);
+  crash(HARDFAULT_ERROR);
 }
 
 #endif /* STM32H7xx */
@@ -185,13 +190,13 @@ void PendSV_Handler(void){
 */
 
 void WWDG_IRQHandler(void) {
-  assert_failed(0, 0);
+  crash(NO_ERROR);
 }
 
 void PVD_IRQHandler(void) {
-  assert_failed(0, 0);
+  crash(NO_ERROR);
 }
 
 void FPU_IRQHandler(void){
-  assert_failed(0, 0);
+  crash(NO_ERROR);
 }

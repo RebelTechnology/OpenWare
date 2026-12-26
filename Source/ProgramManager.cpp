@@ -171,6 +171,34 @@ static uint32_t audioBusyBlocks = 0;
 // Stop it well before the watchdog resets the board into the bootloader.
 #define AUDIO_STALL_MS 1000
 
+#ifdef USE_BKPSRAM
+/* The last-program marker, in a backup register that survives a reset: the
+   slot of a stored patch that hung while it was starting, or that crashed the
+   device. bootstrap() doesn't start the patch it names. It is set when the
+   patch starts, cleared when the patch waits for its first block or is
+   stopped, and set again if the device crashes while the patch runs. (A patch
+   that hangs later is stopped by the overrun check, without a reset.) After
+   any other reset it is clear, and the patch starts. The reset flags can't
+   tell: after a watchdog reset the bootloader stays, and clears them. */
+static void setProgramMarker(uint8_t index){
+  extern RTC_HandleTypeDef hrtc;
+  HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, index);
+}
+
+static uint8_t getProgramMarker(){
+  extern RTC_HandleTypeDef hrtc;
+  return HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);
+}
+#endif
+
+/* Called from the fault handlers and failed asserts, before the reset */
+extern "C" void programCrashed(void){
+#ifdef USE_BKPSRAM
+  if(audioTask != NULL)
+    setProgramMarker(program.getProgramIndex()); // 0 for a patch run from RAM
+#endif
+}
+
 /* Report a program error and have the manager task stop the program.
    Callable from any task or interrupt (isr true): an error found outside
    the program task, e.g. an overrun or a failed malloc. */
@@ -362,6 +390,11 @@ void setButtonValue(uint8_t ch, uint8_t value){
 static bool audioBlockTimed = false;
 #endif
 
+#ifdef USE_BKPSRAM
+// true from the start of the program task until its first programReady call
+static bool programStarting = false;
+#endif
+
 /* called by the program when a block has been processed */
 void onProgramReady(){
   ProgramVector* pv = getProgramVector();
@@ -376,6 +409,12 @@ void onProgramReady(){
 #ifdef DEBUG_DWT
   if(audioBlockTimed)
     pv->cycles_per_block = DWT->CYCCNT;
+#endif
+#ifdef USE_BKPSRAM
+  if(programStarting){
+    programStarting = false;
+    setProgramMarker(0); // the patch has started
+  }
 #endif
   audioBusy = false;
   /* Block indefinitely (released by audioCallback) */
@@ -676,17 +715,14 @@ void runAudioTask(void* p){
 
 void bootstrap(){
 #ifdef USE_BKPSRAM
-  extern RTC_HandleTypeDef hrtc;
-  uint8_t lastprogram = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);
+  uint8_t lastprogram = getProgramMarker();
 #else    
   uint8_t lastprogram = 0;
 #endif
   if(lastprogram != 0 && lastprogram == settings.program_index){
     error(CONFIG_ERROR, "Preventing reset program from starting");
 #ifdef USE_BKPSRAM
-    // reset for next time
-    extern RTC_HandleTypeDef hrtc;
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, 0);
+    setProgramMarker(0); // reset for next time
 #endif
   }else if(registry.hasPatch(settings.program_index)){
     program.loadProgram(settings.program_index);
@@ -735,6 +771,9 @@ void runManagerTask(void* p){
 	vTaskDelete(audioTask);
 	audioTask = NULL;
 	audioBusy = false;
+#ifdef USE_BKPSRAM
+	setProgramMarker(0); // stopped, not crashed
+#endif
 #ifdef USE_CODEC
 	codec.clear();
 #endif
@@ -765,6 +804,10 @@ void runManagerTask(void* p){
 	audioBusy = false;
 	audioOverruns = 0;
 	audioBusyBlocks = 0;
+#ifdef USE_BKPSRAM
+	programStarting = true;
+	setProgramMarker(program.getProgramIndex()); // 0 for a patch run from RAM
+#endif
 	audioTask = xTaskCreateStatic(runAudioTask, "Audio", PROGRAMSTACK_SIZE/sizeof(portSTACK_TYPE),
 				      NULL, AUDIO_TASK_PRIORITY, (StackType_t*)PROGRAMSTACK, &audioTaskBuffer);
       }
@@ -835,10 +878,6 @@ void ProgramManager::updateProgramIndex(uint8_t index){
   midi_tx.sendPatchName(index);
   if(index != 0){
     settings.program_index = index;
-#ifdef USE_BKPSRAM
-    extern RTC_HandleTypeDef hrtc;
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, index);
-#endif
   }
 }
 
