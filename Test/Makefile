@@ -3,7 +3,7 @@
 CXX ?= c++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -fsanitize=undefined -fno-sanitize-recover=all -I../Source
 BUILD = build
-TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest StorageInternalTest MidiWriterTest UsbAudioFramesTest UsbMidiPacketTest
+TESTS = BitStateTest ParameterControllerTest ScreenBufferTest PatchMemoryTest SysexTest FirmwareLoaderTest MidiStreamReaderTest SystemMidiReaderTest StorageTest StorageInternalTest MidiWriterTest UsbAudioFramesTest UsbMidiPacketTest FlashSpiTest
 
 test: $(addprefix $(BUILD)/,$(TESTS))
 	@for t in $^; do ./$$t || exit 1; done
@@ -64,6 +64,13 @@ $(BUILD)/MidiWriterTest: MidiWriterTest.cpp ../Source/MidiWriter.cpp $(wildcard 
 # usbd_audio_frames.h: the USB audio packing and IN packet lengths, on its own.
 $(BUILD)/UsbAudioFramesTest: UsbAudioFramesTest.cpp ../Source/usbd_audio_frames.h ../Source/CircularBuffer.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(ASAN) $< -o $@
+
+# stubs-spi/hardware.h stands in for a board with SPI NOR flash, its HAL and core registers.
+$(BUILD)/flash-spi.o: ../Source/flash-spi.c $(wildcard stubs-spi/*.h) | $(BUILD)
+	$(CC) -O1 -Wall -Wextra $(ASAN) -Istubs-spi -I../Source -c $< -o $@
+
+$(BUILD)/FlashSpiTest: FlashSpiTest.cpp $(BUILD)/flash-spi.o | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(ASAN) -Istubs-spi $^ -o $@
 
 clean:
 	rm -rf $(BUILD)

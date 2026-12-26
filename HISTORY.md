@@ -1,3 +1,8 @@
+Unreleased
+----------
+
+* SPI flash: no "Init failed" error at boot when the chip has a status bit set, e.g. block protect
+
 23.1.0
 ------
 
