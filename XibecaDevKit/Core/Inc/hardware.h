@@ -4,7 +4,7 @@
 #define OWL_XIBECA
 #define HARDWARE_ID                  XIBECA_HARDWARE
 #define HARDWARE_VERSION             "Xibeca"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-XIBECA"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-XIBECA"
 
 /* #define NO_EXTERNAL_RAM */
 /* #define NO_CCM_RAM */

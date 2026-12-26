@@ -4,7 +4,7 @@
 #define OWL_WITCH
 #define HARDWARE_ID                  WITCH_HARDWARE
 #define HARDWARE_VERSION             "Witch"
-#define USBD_PRODUCT_STRING_FSHS     "OWL-WITCH"
+#define USBD_PRODUCT_STRING_FSHS     OWL_PLATFORM_NAME "-WITCH"
 
 #define USE_SPI_FLASH
 #define SPI_FLASH_HANDLE             hspi1
