@@ -1,3 +1,8 @@
+Unreleased
+----------
+
+* ACDC, XibecaDevKit: USB clock from the crystal
+
 23.1.0
 ------
 
