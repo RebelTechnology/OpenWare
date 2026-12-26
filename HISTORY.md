@@ -1,3 +1,8 @@
+Unreleased
+----------
+
+* OWL Pedal, Modular: output gain follows the knob in configure mode only once it is turned, and ignores noise
+
 23.1.0
 ------
 
