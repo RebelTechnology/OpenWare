@@ -16,7 +16,7 @@
 #define ERASE_64KB                              INST_ERASE_BLOCK
 
 static uint8_t flash_readStatusReg (uint8_t reg);
-static uint32_t flash_readIdentification();
+static uint32_t flash_readIdentification(void);
 static int flash_writeStatusReg (uint8_t reg, uint8_t data);
 static int flash_BulkErase (void);
 
@@ -257,7 +257,7 @@ int flash_write(uint32_t address, const uint8_t* data, size_t length){
   return ret;
 }
 
-uint32_t flash_readIdentification(){
+uint32_t flash_readIdentification(void){
   uint32_t ucData = 0;
   uint8_t ucInstruction = INST_READ_RDID;
   flash_Select();
@@ -319,10 +319,19 @@ int flash_init(void* handle) {
 	flash_Release();	  				// Disable Hold
 	flash_WP_Enable();		  		// Enable Write Protect
 
+	/* Fail only if there is no chip to use. Other status bits say nothing
+	 * about that: the block protect bits are non-volatile, and the write
+	 * enable latch can be left set by a reset. */
+	if(flash_readStatusReg(INST_READ_STATREG_1) == 0xff)
+	  return -1; // no answer: the data line is not driven
+	// a reset can leave the chip busy with an erase: let it finish
+	if(flash_poll(SR1_WIP, 0, FLASH_TIMEOUT_ERASE) != 0)
+	  return -1;
+	uint32_t id = flash_readIdentification() & 0xffffff; // manufacturer and device
 #ifdef DEBUG
-	flash_rdid = flash_readIdentification();
+	flash_rdid = id;
 #endif
-	return flash_readStatusReg(INST_READ_STATREG_1);
+	return id == 0 || id == 0xffffff ? -1 : 0;
 }
 
 //_____ Erase Functions 
