@@ -1,3 +1,8 @@
+Unreleased
+----------
+
+* Start the stored patch after an ordinary reset; hold it back only if it crashed or hung while starting
+
 23.1.0
 ------
 
