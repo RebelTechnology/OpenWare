@@ -1,3 +1,8 @@
+Unreleased
+----------
+
+* Alchemist, OWL Pedal mkII, BioSignals: fix crash when sending a stored resource over MIDI
+
 23.1.0
 ------
 
